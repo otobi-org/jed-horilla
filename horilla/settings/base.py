@@ -368,7 +368,10 @@ WSGI_APPLICATION = "horilla.wsgi.application"
 # ========================================
 # INTERNATIONALIZATION
 # ========================================
-LANGUAGE_CODE = "en-us"
+# Default interface language, used until a user picks another one from the
+# navbar switcher (that choice is kept in a cookie and wins). Use a code from
+# LANGUAGES below, e.g. "fr".
+LANGUAGE_CODE = env("LANGUAGE_CODE", default="en-us")
 TIME_ZONE = env("TIME_ZONE", default="Asia/Kolkata")
 # First day of the week for calendar-week ranges such as the Quick Date
 # "This Week" / "Last Week": 0 = Sunday, 1 = Monday ... 6 = Saturday.
@@ -705,6 +708,9 @@ SESSION_SAVE_EVERY_REQUEST = True
 # SimpleRateThrottle.THROTTLE_RATES -- the class attribute the throttle
 # actually reads -- rather than relying on these settings.
 if "test" in sys.argv:
+    # Tests assert on English strings; keep them independent of a deployment's
+    # LANGUAGE_CODE in .env.
+    LANGUAGE_CODE = "en-us"
     REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
         scope: None for scope in REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]
     }
