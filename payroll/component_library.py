@@ -56,6 +56,7 @@ COMPONENT_LIBRARY = [
         "name": "House Rent Allowance (HRA)",
         "summary": _("50% of basic pay."),
         "note": _(
+            # xgettext:no-python-format
             "50% is the usual figure for the metro cities and 40% elsewhere; "
             "it is a convention, not a fixed rule."
         ),
@@ -74,6 +75,7 @@ COMPONENT_LIBRARY = [
         "name": "Dearness Allowance (DA)",
         "summary": _("A percentage of basic pay, revised with inflation."),
         "note": _(
+            # xgettext:no-python-format
             "The rate is set periodically by the employer or by government "
             "notification; 20% here is only a placeholder."
         ),
@@ -184,6 +186,7 @@ COMPONENT_LIBRARY = [
         "name": "401(k) Contribution",
         "summary": _("5% of gross, before tax."),
         "note": _(
+            # xgettext:no-python-format
             "The rate is whatever the employee elected, so 5% is only a "
             "starting point. Annual IRS limits are not modelled here."
         ),

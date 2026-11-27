@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-10 13:50+0530\n"
+"POT-Creation-Date: 2026-11-27 22:23+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,73 +18,86 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
+#: attendance/static/attendance/actions.js:37
 msgid "An unexpected error occurred. Please refresh the page."
 msgstr "Une erreur inattendue s'est produite. Veuillez rafraîchir la page."
 
+#: attendance/static/attendance/actions.js:760
+#: attendance/static/cbv/attendance_activity.js:260
 msgid "Do you really want to validate all the selected attendances?"
 msgstr "Voulez-vous vraiment valider toutes les présences sélectionnées ?"
 
+#: attendance/static/attendance/actions.js:761
+#: attendance/static/cbv/attendance/hour_account.js:171
 msgid "No rows are selected from Validate Attendances."
 msgstr "Aucune ligne n'est sélectionnée dans Valider les présences."
 
+#: attendance/static/attendance/actions.js:807
+#: attendance/static/cbv/attendance_activity.js:300
 msgid "Do you really want to approve OT for all the selected attendances?"
 msgstr ""
 "Voulez-vous vraiment approuver les heures supplémentaires pour toutes les "
 "présences sélectionnées ?"
 
+#: attendance/static/attendance/actions.js:808
+#: attendance/static/cbv/attendance_activity.js:294
 msgid "No rows are selected from OT Attendances."
-msgstr "Aucune ligne n'est sélectionnée dans les présences OT."
+msgstr ""
+"Aucune ligne n'est sélectionnée dans Présences en heures supplémentaires."
 
+#: attendance/static/cbv/attendance/hour_account.js:177
 msgid "Do you really want to reject all the selected attendance requests?"
 msgstr ""
 "Voulez-vous vraiment rejeter toutes les demandes de présence sélectionnées ?"
 
+#: attendance/static/cbv/attendance_activity.js:232
 msgid "Pending Attendance Update Request!"
 msgstr "Demande de mise à jour de la présence en attente !"
 
+#: attendance/static/cbv/attendance_activity.js:233
 msgid ""
 "An attendance request exists for updating this attendance prior to "
 "validation."
-msgstr ""
-"Une demande de présence existe pour mettre à jour cette présence avant "
-"validation."
+msgstr "Une demande de modification de cette présence existe avant validation."
 
+#: attendance/static/cbv/attendance_activity.js:235
 msgid "View Request"
 msgstr "Afficher la demande"
 
+#: employee/static/cbv/employee_view/actions.js:77
+#: employee/static/cbv/employee_view/actions.js:135
 msgid "Employees Imported Successfully"
-msgstr "Employés importés avec succès"
+msgstr "Agents importés avec succès"
 
+#: employee/static/cbv/employee_view/actions.js:92
 msgid "You have"
 msgstr "Vous avez"
 
+#: employee/static/cbv/employee_view/actions.js:92
 msgid "errors. Do you want to download the error list?"
 msgstr "erreurs. Voulez-vous télécharger la liste des erreurs ?"
 
+#: employee/static/cbv/employee_view/actions.js:96
 msgid "Download error list & Skip Import"
 msgstr "Télécharger la liste des erreurs et ignorer l'importation"
 
+#: employee/static/cbv/employee_view/actions.js:97
 msgid "Download error list & Continue Import"
 msgstr "Télécharger la liste des erreurs et poursuivre l'importation"
 
+#: horilla_theme/static/horilla_theme/assets/js/footerScripts.js:524
 msgid "Invalid File"
 msgstr "Fichier invalide"
 
+#: horilla_theme/static/horilla_theme/assets/js/footerScripts.js:525
 msgid "Please upload a valid XLSX file."
-msgstr "Veuillez télécharger un fichier XLSX valide."
+msgstr "Veuillez téléverser un fichier XLSX valide."
 
-msgid "Stage updated"
-msgstr "Étape mise à jour"
-
-msgid "Failed to update sequence: "
-msgstr "Échec de la mise à jour de la séquence : "
-
-msgid "Sequence updated"
-msgstr "Séquence mise à jour"
-
+#: horilla_views/static/js/genericKanban.js:317
 msgid "Confirm Stage Change"
 msgstr "Confirmer le changement d'étape"
 
+#: horilla_views/static/js/genericKanban.js:321
 msgid ""
 "The candidate is being moved from %(from)s to the %(to)s stage. Do you want "
 "to proceed?"
@@ -92,498 +105,567 @@ msgstr ""
 "Le candidat passe de l'étape %(from)s à l'étape %(to)s. Voulez-vous "
 "continuer ?"
 
+#: horilla_views/static/js/genericKanban.js:327
 msgid "Don't show this again in this session"
-msgstr "Ne plus montrer cela dans cette session"
+msgstr "Ne plus afficher pendant cette session"
 
+#: horilla_views/static/js/genericKanban.js:367
 msgid "Cannot Change Stage"
 msgstr "Impossible de changer d'étape"
 
+#: horilla_views/static/js/genericKanban.js:368
 msgid "This move is not allowed."
 msgstr "Ce déplacement n'est pas autorisé."
 
-msgid "Employees"
-msgstr "Employés"
+#: leave/static/cbv/leave_allocation_request/bulk_actions.js:58
+#: leave/static/cbv/leave_allocation_request/bulk_actions.js:59
+#: leave/static/cbv/leave_requests/leave_requests.js:175
+#: leave/static/cbv/leave_requests/leave_requests.js:176
+msgid "Rejection reason"
+msgstr "Motif du rejet"
 
+#: leave/static/cbv/leave_allocation_request/bulk_actions.js:61
+#: leave/static/cbv/leave_requests/leave_requests.js:179
+msgid "A rejection reason is required."
+msgstr "Un motif de rejet est obligatoire."
+
+#: leave/static/dashboard/dashboard.js:160
+#: offboarding/static/offboarding/dashboard.js:70
+msgid "Employees"
+msgstr "Agents"
+
+#: leave/static/dashboard/dashboard.js:173
 msgid "Number of days"
 msgstr "Nombre de jours"
 
+#: leave/static/dashboard/dashboard.js:212
 msgid "Draft"
 msgstr "Brouillon"
 
+#: leave/static/dashboard/dashboard.js:217
 msgid "Review Ongoing"
-msgstr "Revue en cours"
+msgstr "Examen en cours"
 
+#: leave/static/dashboard/dashboard.js:222
 msgid "Confirmed"
 msgstr "Confirmé"
 
+#: leave/static/dashboard/dashboard.js:227
 msgid "Paid"
 msgstr "Payé"
 
+#: leave/static/dashboard/leaveChart.js:10
 msgid "Leave count"
 msgstr "Nombre de congés"
 
+#: leave/static/leave_request/action.js:209
 msgid "Do you wish to create a Leave Report?"
-msgstr "Souhaitez-vous créer un rapport de congé ?"
+msgstr "Souhaitez-vous créer un rapport de congés ?"
 
+#: leave/static/leave_request/action.js:284
 msgid "Do you want to reject the selected leave requests?"
-msgstr "Voulez-vous rejeter les demandes de congés sélectionnées ?"
+msgstr "Voulez-vous rejeter les demandes de congé sélectionnées ?"
 
+#: onboarding/static/dashboard/onboardChart.js:21
 msgid "Onboarding Candidates"
 msgstr "Candidats d'intégration"
 
+#: onboarding/static/onboarding_view/dashboard.js:35
 msgid "Candidates per Stage"
 msgstr "Candidats par étape"
 
+#: onboarding/static/onboarding_view/dashboard.js:48
 msgid "Number of Candidates"
 msgstr "Nombre de candidats"
 
+#: payroll/static/cbv/payslip.js:37
 msgid "Do you want to send the payslip by mail?"
-msgstr "Voulez-vous envoyer la fiche de paie par courrier ?"
+msgstr "Voulez-vous envoyer le bulletin de salaire par e-mail ?"
 
+#: payroll/static/payroll/dashboard.js:64
 msgid "Name of Employees"
-msgstr "Nom des employés"
+msgstr "Nom des agents"
 
+#: payroll/static/payroll/dashboard.js:77
 msgid "Amount"
 msgstr "Montant"
 
+#: pms/static/src/dashboard/pmsChart.js:147
 msgid "Objective"
 msgstr "Objectif"
 
+#: pms/static/src/dashboard/pmsChart.js:157
 msgid "Key Result"
-msgstr "Résultat de la clé"
+msgstr "Résultat clé"
 
+#: pms/static/src/dashboard/pmsChart.js:167
 msgid "Feedback"
-msgstr "Vos commentaires"
+msgstr "Évaluation"
 
+#: project/static/project/import.js:182
 msgid "Upload Completed!"
-msgstr "Téléversement terminé !"
+msgstr "Téléversement terminé !"
 
+#: project/static/project/import.js:187
 msgid "Imported Successfully!"
-msgstr "Importé avec succès !"
+msgstr "Importé avec succès !"
 
+#: project/static/project/import.js:217
 msgid "Please upload a file with the .xlsx extension only."
-msgstr "Veuillez télécharger un fichier avec l'extension .xlsx uniquement."
+msgstr "Veuillez téléverser uniquement un fichier avec l'extension .xlsx."
 
+#: recruitment/static/dashboard/recruitmentChart.js:157
 msgid "Hired Candidates"
 msgstr "Candidats embauchés"
 
-msgid "Stage sequence updated"
-msgstr "Séquence de l'étape mise à jour"
-
+#: static/build/js/dashboardDriver.js:7
 msgid "Dashboard"
 msgstr "Tableau de bord"
 
+#: static/build/js/dashboardDriver.js:7
 msgid "Horilla dashboard section"
 msgstr "Section du tableau de bord Horilla"
 
+#: static/build/js/dashboardDriver.js:8
 msgid "Mark Attendance"
-msgstr "Pointer la présence"
+msgstr "Pointer"
 
+#: static/build/js/dashboardDriver.js:8
 msgid "Used to mark your attendance"
-msgstr "Utilisé pour pointer votre présence"
+msgstr "Permet de pointer votre présence"
 
+#: static/build/js/dashboardDriver.js:12 static/build/js/settingsDriver.js:6
 msgid "Settings"
 msgstr "Paramètres"
 
+#: static/build/js/dashboardDriver.js:12
 msgid "Settings configurations"
 msgstr "Configurations des paramètres"
 
+#: static/build/js/dashboardDriver.js:16
 msgid "Notification"
 msgstr "Notification"
 
+#: static/build/js/dashboardDriver.js:16
 msgid "Notifications section"
 msgstr "Section des notifications"
 
+#: static/build/js/dashboardDriver.js:20
 msgid "Language"
 msgstr "Langue"
 
+#: static/build/js/dashboardDriver.js:20
 msgid "Multi-Language options"
 msgstr "Options multilingues"
 
+#: static/build/js/dashboardDriver.js:23
 msgid "Multi-Company"
 msgstr "Multi-entreprise"
 
+#: static/build/js/dashboardDriver.js:23
 msgid "Multi-Company options"
 msgstr "Options multi-entreprise"
 
+#: static/build/js/dashboardDriver.js:26
 msgid "Profile"
 msgstr "Profil"
 
+#: static/build/js/dashboardDriver.js:26
 msgid "Profile and change password options"
 msgstr "Options de profil et de changement de mot de passe"
 
+#: static/build/js/dashboardDriver.js:29
 msgid "Dashboard Tiles"
 msgstr "Tuiles du tableau de bord"
 
+#: static/build/js/dashboardDriver.js:29
 msgid "Horilla Dashboard Tiles"
 msgstr "Tuiles du tableau de bord Horilla"
 
+#: static/build/js/dashboardDriver.js:33
 msgid "Dashboard Actions"
 msgstr "Actions du tableau de bord"
 
+#: static/build/js/dashboardDriver.js:33
 msgid "Approve or Reject Options"
 msgstr "Options d'approbation ou de rejet"
 
+#: static/build/js/dashboardDriver.js:36
 msgid "Add announcement"
 msgstr "Ajouter une annonce"
 
+#: static/build/js/dashboardDriver.js:36
 msgid "Create announcement from dashboard"
 msgstr "Créer une annonce depuis le tableau de bord"
 
+#: static/build/js/dashboardDriver.js:39
 msgid "Quick Actions"
 msgstr "Actions rapides"
 
+#: static/build/js/dashboardDriver.js:39
 msgid "Create Quick Requests"
 msgstr "Créer des demandes rapides"
 
+#: static/build/js/dashboardDriver.js:42
 msgid "Company"
 msgstr "Entreprise"
 
+#: static/build/js/dashboardDriver.js:42
 msgid "Your current company access"
 msgstr "Votre accès actuel à l'entreprise"
 
+#: static/build/js/dashboardDriver.js:45
 msgid "App"
 msgstr "Application"
 
+#: static/build/js/dashboardDriver.js:45
 msgid "Horilla Hr Apps. eg Dashboard"
-msgstr "Applications Horilla RH, p. ex. Tableau de bord"
+msgstr "Applications Horilla RH, ex. : Tableau de bord"
 
+#: static/build/js/pipelineDriver.js:6
 msgid "Pipeline"
 msgstr "Pipeline"
 
+#: static/build/js/pipelineDriver.js:6
 msgid "Recruitment pipeline management"
 msgstr "Gestion du pipeline de recrutement"
 
+#: static/build/js/pipelineDriver.js:7
 msgid "New Recruitment"
 msgstr "Nouveau recrutement"
 
+#: static/build/js/pipelineDriver.js:7
 msgid "Add new recruitment"
 msgstr "Ajouter un nouveau recrutement"
 
+#: static/build/js/pipelineDriver.js:8
 msgid "Filter"
 msgstr "Filtrer"
 
+#: static/build/js/pipelineDriver.js:8
 msgid "Pipeline filter option"
 msgstr "Option de filtre du pipeline"
 
+#: static/build/js/pipelineDriver.js:9
 msgid "Toggle View"
 msgstr "Basculer l'affichage"
 
+#: static/build/js/pipelineDriver.js:9
 msgid "Toggle view type"
 msgstr "Basculer le type d'affichage"
 
+#: static/build/js/pipelineDriver.js:10
+#: static/src/js/modules/dashboard/Generic.js:142
 msgid "Search"
 msgstr "Rechercher"
 
+#: static/build/js/pipelineDriver.js:10
 msgid "Search in candidate, recruitment and stage"
-msgstr "Rechercher dans candidat, recrutement et étape"
+msgstr "Rechercher parmi les candidats, recrutements et étapes"
 
+#: static/build/js/pipelineDriver.js:11
 msgid "Filter Tag"
-msgstr "Balise de filtre"
+msgstr "Étiquette de filtre"
 
+#: static/build/js/pipelineDriver.js:11
 msgid "Filter tag option"
-msgstr "Option de balise de filtre"
+msgstr "Option d'étiquette de filtre"
 
+#: static/build/js/pipelineDriver.js:12
 msgid "Quick Filters"
 msgstr "Filtres rapides"
 
+#: static/build/js/pipelineDriver.js:13
 msgid "Recruitment"
 msgstr "Recrutement"
 
+#: static/build/js/pipelineDriver.js:14
 msgid "Add Stage"
 msgstr "Ajouter une étape"
 
+#: static/build/js/pipelineDriver.js:14
 msgid "Add new stage to recruitment"
 msgstr "Ajouter une nouvelle étape au recrutement"
 
+#: static/build/js/pipelineDriver.js:15
 msgid "Stage"
 msgstr "Étape"
 
+#: static/build/js/pipelineDriver.js:15
 msgid "Recruitment stage"
 msgstr "Étape de recrutement"
 
+#: static/build/js/pipelineDriver.js:16
 msgid "Add candidate"
 msgstr "Ajouter un candidat"
 
+#: static/build/js/pipelineDriver.js:16
 msgid "Add candidate to stage option"
 msgstr "Option pour ajouter un candidat à l'étape"
 
+#: static/build/js/pipelineDriver.js:17
 msgid "Candidate"
 msgstr "Candidat"
 
+#: static/build/js/pipelineDriver.js:17
 msgid "Candidate record"
 msgstr "Fiche candidat"
 
+#: static/build/js/pipelineDriver.js:18
 msgid "Rating"
 msgstr "Note"
 
+#: static/build/js/pipelineDriver.js:18
 msgid "Candidate rating option"
 msgstr "Option de notation du candidat"
 
+#: static/build/js/pipelineDriver.js:19
 msgid "Change Stage"
 msgstr "Changer d'étape"
 
+#: static/build/js/pipelineDriver.js:19
 msgid "Candidate change stage option"
 msgstr "Option de changement d'étape du candidat"
 
+#: static/build/js/pipelineDriver.js:20
 msgid "Options"
 msgstr "Options"
 
+#: static/build/js/pipelineDriver.js:20
 msgid "Candidate management options"
 msgstr "Options de gestion des candidats"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "visible"
-msgstr ""
+msgstr "visible"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "bgcolor"
-msgstr ""
+msgstr "bgcolor"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "bordercolor"
-msgstr ""
+msgstr "bordercolor"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "borderwidth"
-msgstr ""
+msgstr "borderwidth"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "thickness"
-msgstr ""
+msgstr "thickness"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "autorange"
-msgstr ""
+msgstr "autorange"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "range"
-msgstr ""
+msgstr "range"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "x"
-msgstr ""
+msgstr "x"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "y"
-msgstr ""
+msgstr "y"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "minor"
-msgstr ""
+msgstr "minor"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "label"
-msgstr "Étiquette"
+msgstr "label"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "arrowlen"
-msgstr ""
+msgstr "arrowlen"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "source"
-msgstr ""
+msgstr "source"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "target"
-msgstr ""
+msgstr "target"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "value"
-msgstr ""
+msgstr "value"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "line.color"
-msgstr ""
+msgstr "line.color"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "line.width"
-msgstr ""
+msgstr "line.width"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "hoverinfo"
-msgstr ""
+msgstr "hoverinfo"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "hovertemplate"
-msgstr ""
+msgstr "hovertemplate"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "color"
-msgstr ""
+msgstr "color"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "hovercolor"
-msgstr ""
+msgstr "hovercolor"
 
+#: static/build/js/pivottable_plot.min.js:8
 msgid "customdata"
-msgstr ""
+msgstr "customdata"
 
+#: static/build/js/settingsDriver.js:6
 msgid "All your company and base configurations"
 msgstr "Toutes vos configurations d'entreprise et de base"
 
+#: static/build/js/settingsDriver.js:11
 msgid "Settings Options"
 msgstr "Options des paramètres"
 
+#: static/build/js/settingsDriver.js:11
 msgid "Settings menu bar"
 msgstr "Barre de menu des paramètres"
 
+#: static/build/js/settingsDriver.js:17
 msgid "Settings View"
 msgstr "Vue des paramètres"
 
+#: static/build/js/settingsDriver.js:17
 msgid "Selected settings view"
 msgstr "Vue des paramètres sélectionnée"
 
-msgid "Project: "
-msgstr ""
-
-msgid "watchFile"
-msgstr ""
-
-msgid "watchDirectory"
-msgstr ""
-
-msgid "getCompletionsAtPosition: getCompletionEntriesFromSymbols: "
-msgstr ""
-
-msgid "placeOpenBraceOnNewLineForControlBlocks"
-msgstr ""
-
-msgid "placeOpenBraceOnNewLineForFunctions"
-msgstr ""
-
+#: static/build/vendor/ionicons/@stencil/core/compiler/stencil.js:9890
 msgid "punc"
-msgstr ""
+msgstr "punc"
 
+#: static/build/vendor/ionicons/@stencil/core/compiler/stencil.js:9890
 msgid "name"
-msgstr "nom"
+msgstr "name"
 
+#: static/build/vendor/ionicons/@stencil/core/compiler/stencil.js:9890
 msgid "keyword"
-msgstr ""
+msgstr "keyword"
 
+#: static/build/vendor/ionicons/@stencil/core/compiler/stencil.js:9890
 msgid "arrow"
-msgstr ""
+msgstr "arrow"
 
+#: static/build/vendor/ionicons/@stencil/core/compiler/stencil.js:9890
 msgid "operator"
-msgstr ""
+msgstr "operator"
 
-msgid "Expected "
-msgstr ""
-
-msgid "I"
-msgstr ""
-
-msgid "E"
-msgstr ""
-
-msgid "X"
-msgstr ""
-
-msgid "B"
-msgstr ""
-
-msgid "Invalid generatedCharacter found"
-msgstr ""
-
-msgid "Invalid sourceIndex found"
-msgstr ""
-
-msgid "Unsupported Format: No entries after sourceIndex"
-msgstr ""
-
-msgid "Invalid sourceLine found"
-msgstr ""
-
-msgid "Unsupported Format: No entries after sourceLine"
-msgstr ""
-
-msgid "Invalid sourceCharacter found"
-msgstr ""
-
-msgid "Invalid nameIndex found"
-msgstr ""
-
-msgid "Unsupported Error Format: Entries after nameIndex"
-msgstr ""
-
-msgid "collectAutoImports"
-msgstr ""
-
-msgid "continuePreviousIncompleteResponse"
-msgstr ""
-
-msgid "TypeRoots version has changed; provide new program"
-msgstr ""
-
-msgid "getIndentationAtPosition: getCurrentSourceFile: "
-msgstr ""
-
-msgid "getIndentationAtPosition: computeIndentation  : "
-msgstr ""
-
-msgid "Program"
-msgstr ""
-
-msgid "BlockStatement"
-msgstr ""
-
+#: static/build/vendor/ionicons/@stencil/core/dev-server/ws.js:1
 msgid "close"
-msgstr "fermer"
+msgstr "close"
 
+#: static/index/index.js:4
 msgid "Confirm"
 msgstr "Confirmer"
 
+#: static/index/index.js:5
 msgid "Close"
 msgstr "Fermer"
 
+#: static/index/index.js:6
 msgid "Cancel"
 msgstr "Annuler"
 
+#: static/index/index.js:7
 msgid "Selected"
-msgstr "Choisi"
+msgstr "Sélectionné"
 
+#: static/index/index.js:8
 msgid "Uploading..."
 msgstr "Téléversement en cours..."
 
+#: static/index/index.js:9
 msgid "No Records found"
 msgstr "Aucun enregistrement trouvé"
 
+#: static/index/index.js:10
 msgid "Ok"
-msgstr "D'accord"
+msgstr "OK"
 
+#: static/index/index.js:11
 msgid "Do you want to download the excel file?"
 msgstr "Voulez-vous télécharger le fichier Excel ?"
 
+#: static/index/index.js:12
 msgid "Do you want to download the template?"
 msgstr "Voulez-vous télécharger le modèle ?"
 
+#: static/index/index.js:13
 msgid "No rows are selected from the records."
 msgstr "Aucune ligne n'est sélectionnée dans les enregistrements."
 
+#: static/index/index.js:14
 msgid "Do you really want to delete all the selected records?"
 msgstr "Voulez-vous vraiment supprimer tous les enregistrements sélectionnés ?"
 
+#: static/index/index.js:15
 msgid "Do you really want to archive all the selected records?"
 msgstr "Voulez-vous vraiment archiver tous les enregistrements sélectionnés ?"
 
+#: static/index/index.js:16
+msgid "Do you really want to reject all the selected requests?"
+msgstr "Voulez-vous vraiment rejeter toutes les demandes sélectionnées ?"
+
+#: static/index/index.js:17
 msgid "Do you really want to approve all the selected requests?"
 msgstr "Voulez-vous vraiment approuver toutes les demandes sélectionnées ?"
 
+#: static/index/index.js:18
 msgid "Do you really want to unarchive all the selected records?"
 msgstr ""
 "Voulez-vous vraiment désarchiver tous les enregistrements sélectionnés ?"
 
-msgid "Total vacancy is %(vacancy)s."
-msgstr "Le poste vacant total est de %(vacancy)s."
+#: static/index/index.js:19
+msgid ""
+"Do you really want to reset the password for all selected employees? Their "
+"current password will stop working immediately."
+msgstr ""
+"Voulez-vous vraiment réinitialiser le mot de passe de tous les agents "
+"sélectionnés ? Leur mot de passe actuel cessera immédiatement de fonctionner."
 
+#: static/index/index.js:20
+msgid ""
+"Do you really want to send an invitation email to all selected employees?"
+msgstr ""
+"Voulez-vous vraiment envoyer un e-mail d'invitation à tous les agents "
+"sélectionnés ?"
+
+#: static/index/index.js:21
+msgid "Total vacancy is %(vacancy)s."
+msgstr "Le nombre total de postes à pourvoir est de %(vacancy)s."
+
+#: static/index/index.js:23
 msgid ""
 "Are you sure to change the candidate from %(from)s stage to %(to)s stage"
 msgstr ""
-"Êtes-vous sûr de faire passer le candidat de l'étape %(from)s à l'étape %"
-"(to)s"
+"Voulez-vous vraiment faire passer le candidat de l'étape %(from)s à l'étape "
+"%(to)s"
 
+#: static/index/index.js:25
 msgid "Retry"
 msgstr "Réessayer"
 
+#: static/index/index.js:26
 msgid "Something went wrong while loading this data."
 msgstr "Une erreur s'est produite lors du chargement de ces données."
 
+#: static/index/index.js:27
 msgid "Request failed (status %(status)s)."
 msgstr "Échec de la requête (statut %(status)s)."
 
+#: static/index/index.js:28
 msgid "The request took too long to respond."
 msgstr "La requête a mis trop de temps à répondre."
-
-#~ msgid "Some selected requests have already been approved."
-#~ msgstr "Certaines demandes sélectionnées ont déjà été approuvées."
-
-#~ msgid "Some selected requests have already been rejected."
-#~ msgstr "Certaines demandes sélectionnées ont déjà été rejetées."
-
-#~ msgid "Do you really want to delete all the selected attendances?"
-#~ msgstr "Voulez-vous vraiment supprimer toutes les présences sélectionnées ?"
-
-#~ msgid "Do you really want to delete this employee?"
-#~ msgstr "Voulez-vous vraiment supprimer cet employé ?"
-
-#~ msgid "No rows are selected for deleting attendances."
-#~ msgstr "Aucune ligne n'est sélectionnée pour supprimer les présences."
