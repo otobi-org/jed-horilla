@@ -64,6 +64,34 @@ class ControleTests(SimpleTestCase):
             ["Genre inconnu", "Société différente de la société attendue"],
         )
 
+    def test_date_d_entree_illisible(self):
+        for valeur in ("2015-13-45", "1er janvier 2010", "31-12-2015"):
+            fausse = LIGNES[1].replace("2015-06-01", valeur)
+            self.assertEqual(
+                self.controler([LIGNES[0], fausse]),
+                [("Date d'entrée illisible", "T-P-002")],
+            )
+
+    def test_fin_de_contrat_illisible(self):
+        fausse = LIGNES[1].replace("2028-12-31", "31-12-2028")
+        self.assertEqual(
+            self.controler([LIGNES[0], fausse]),
+            [("Fin de contrat illisible", "T-P-002")],
+        )
+
+    def test_dates_au_format_jour_mois_annee_acceptees(self):
+        ligne = LIGNES[1].replace("2015-06-01", "01/06/2015").replace("2028-12-31", "31/12/2028")
+        self.assertEqual(self.controler([LIGNES[0], ligne]), [])
+
+    def test_matricule_numerique_refuse(self):
+        # Horilla réécrit « 0012 » en « 12 » : l'employé ne serait plus retrouvé.
+        for matricule in ("0012", "345", "12.0"):
+            numerique = LIGNES[0].replace("T-P-001", matricule)
+            self.assertEqual(
+                self.controler([numerique]),
+                [("Matricule numérique, réécrit par Horilla", matricule)],
+            )
+
     def test_role_sur_poste_present_dans_deux_departements(self):
         autre = LIGNES[4].replace("Atelier,,", "Direction,Formateur,")
         lignes = lire_section(fichier(lignes=LIGNES[:4] + [autre]), "6")

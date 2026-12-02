@@ -1,6 +1,9 @@
 import tempfile
 from io import StringIO
 from pathlib import Path
+from unittest import mock
+
+from django.contrib.auth.hashers import identify_hasher
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -9,6 +12,7 @@ from django.test import TestCase
 from base.models import Company, Department, JobPosition, JobRole
 from employee.models import Employee, EmployeeWorkInformation
 from jed_reprise.tests.donnees_fictives import LIGNES, fichier
+from payroll.models.models import Contract
 
 
 class CommandeRepriseTests(TestCase):
@@ -70,9 +74,41 @@ class CommandeRepriseTests(TestCase):
 
     def test_mot_de_passe_initial_inutilisable_par_le_telephone(self):
         self.lancer()
-        utilisateur = Employee.objects.get(badge_id="T-P-001").employee_user_id
-        self.assertFalse(utilisateur.check_password("+221000000000"))
-        self.assertTrue(utilisateur.has_usable_password())
+        for employe in Employee.objects.all():
+            utilisateur = employe.employee_user_id
+            # Lève ValueError si le mot de passe est stocké en clair.
+            identify_hasher(utilisateur.password)
+            self.assertFalse(utilisateur.check_password("+221000000000"))
+
+    def test_mot_de_passe_reste_en_clair_import_annule(self):
+        with mock.patch("employee.methods.methods.set_initial_password"):
+            with self.assertRaises(CommandError):
+                self.lancer()
+        self.assertEqual(Employee.objects.count(), 0)
+
+    def test_aucun_contrat_de_paie_n_est_garde(self):
+        sortie = self.lancer()
+        self.assertEqual(Contract.objects.count(), 0)
+        self.assertIn("Contrats créés par Horilla puis supprimés : 5", sortie)
+
+    def test_contrat_existant_conserve(self):
+        self.lancer()
+        employe = Employee.objects.get(badge_id="T-P-001")
+        Contract.objects.create(
+            contract_name="Contrat fictif", employee_id=employe,
+            contract_start_date="2020-01-01", wage=1,
+        )
+        autre = LIGNES[0].replace("T-P-001", "T-P-009").replace("alpha.test", "golf.test").replace("Alpha", "Golf")
+        self.chemin.write_text(fichier(lignes=[autre], postes=[]), encoding="utf-8")
+        self.lancer()
+        self.assertEqual(Contract.objects.count(), 1)
+
+    def test_ecart_avec_l_attendu_annule_l_import(self):
+        with mock.patch("employee.methods.methods.bulk_create_job_role_import"):
+            with self.assertRaises(CommandError):
+                self.lancer()
+        self.assertEqual(Employee.objects.count(), 0)
+        self.assertEqual(Department.objects.count(), 0)
 
     def test_simulation_ne_garde_rien(self):
         sortie = self.lancer("--simuler")

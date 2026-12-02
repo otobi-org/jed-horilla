@@ -8,11 +8,35 @@ import csv
 import io
 import re
 from collections import Counter
+from datetime import datetime
 
 LONGUEUR_MAX = 50
 GENRES = {"male", "female", "other"}
 MOTIF_EMAIL = re.compile(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$")
 MOTIF_TELEPHONE = re.compile(r"^\+?\d{10,15}$")
+FORMATS_DATE = ("%Y-%m-%d", "%d/%m/%Y")
+
+
+def date_lisible(valeur):
+    """Vrai pour une date vide ou écrite AAAA-MM-JJ ou JJ/MM/AAAA."""
+    if not valeur:
+        return True
+    for format_date in FORMATS_DATE:
+        try:
+            datetime.strptime(valeur, format_date)
+            return True
+        except ValueError:
+            continue
+    return False
+
+
+def est_numerique(valeur):
+    """Horilla réécrit un matricule numérique (« 0012 » devient « 12 »)."""
+    try:
+        float(valeur)
+        return True
+    except ValueError:
+        return False
 
 
 class FichierRepriseInvalide(Exception):
@@ -63,6 +87,14 @@ def controler_employes(lignes, societe):
             signaler("Matricule vide")
         elif badges[l["Badge ID"]] > 1:
             signaler("Matricule en double")
+        elif est_numerique(l["Badge ID"]):
+            signaler("Matricule numérique, réécrit par Horilla")
+        # Horilla remplace une date illisible par la date du jour (entrée) ou
+        # par rien (fin de contrat), sans refuser la ligne.
+        if not date_lisible(l["Date Joining"]):
+            signaler("Date d'entrée illisible")
+        if not date_lisible(l["Contract End Date"]):
+            signaler("Fin de contrat illisible")
         if not MOTIF_EMAIL.match(l["Email"]):
             signaler("Adresse électronique invalide")
         elif emails[l["Email"].lower()] > 1:

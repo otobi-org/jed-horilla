@@ -3,6 +3,10 @@ Importe les employés du fichier de reprise avec les fonctions d'import de
 Horilla, dans l'ordre de la vue « work_info_import », puis crée les postes
 sans titulaire et affiche les totaux de contrôle (aucun nom).
 
+Horilla crée un contrat de paie par employé importé : la commande les supprime,
+les salaires n'étant pas repris ici. Un écart entre le fichier et la base, ou
+un mot de passe resté en clair, annule tout l'import.
+
     python manage.py jed_reprise_employes ../donnees-jed/reprise.md \
         --settings=jed_reprise.settings --simuler
 """
@@ -12,6 +16,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from django.apps import apps
+from django.contrib.auth.hashers import identify_hasher
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
@@ -53,10 +59,15 @@ class Command(BaseCommand):
 
         with transaction.atomic():
             rapport = self._importer(employes, postes_vacants, societe_nom)
-            if options["simuler"]:
+            ecarts = self._ecarts(rapport)
+            if ecarts or options["simuler"]:
                 transaction.set_rollback(True)
 
         self._afficher_rapport(rapport)
+        if ecarts:
+            for ecart in ecarts:
+                self.stderr.write(f"  Écart — {ecart}")
+            raise CommandError("Import annulé : rien n'a été gardé en base.")
         if options["simuler"]:
             self.stdout.write(self.style.WARNING("Simulation : rien n'a été gardé en base."))
 
@@ -93,6 +104,13 @@ class Command(BaseCommand):
                 self.stderr.write(f"  {nombre} × {motif}")
             raise CommandError("Import annulé : rien n'a été gardé en base.")
 
+        contrats = None
+        if apps.is_installed("payroll"):
+            from payroll.models.models import Contract
+
+            contrats = Contract.objects.entire()
+            contrats_avant = set(contrats.values_list("pk", flat=True))
+
         horilla.bulk_create_user_import(acceptes)
         crees = horilla.bulk_create_employee_import(acceptes)
         horilla.bulk_create_department_import(acceptes)
@@ -105,6 +123,26 @@ class Command(BaseCommand):
         horilla.set_initial_password(crees)
 
         badges = [l["Badge ID"] for l in employes]
+
+        # Horilla crée un contrat par employé importé, daté du jour quand la
+        # date d'entrée est vide. Les salaires ne sont pas repris ici : ces
+        # contrats sont supprimés, ceux qui existaient avant sont gardés.
+        contrats_supprimes = 0
+        if contrats is not None:
+            contrats_supprimes, _ = (
+                contrats.filter(employee_id__badge_id__in=badges)
+                .exclude(pk__in=contrats_avant)
+                .delete()
+            )
+
+        en_clair = 0
+        for employe in Employee.objects.filter(badge_id__in=badges).select_related(
+            "employee_user_id"
+        ):
+            try:
+                identify_hasher(employe.employee_user_id.password)
+            except (ValueError, AttributeError):
+                en_clair += 1
         fiches = EmployeeWorkInformation.objects.filter(employee_id__badge_id__in=badges)
 
         # Horilla met la date du jour quand la date d'entrée est vide : on la
@@ -145,11 +183,26 @@ class Command(BaseCommand):
             "avec_role": fiches.filter(job_role_id__isnull=False).count(),
             "roles_attendus": sum(1 for l in employes if l["Job Role"]),
             "dates_videes": dates_videes,
+            "contrats_supprimes": contrats_supprimes,
+            "mots_de_passe_en_clair": en_clair,
             "postes_vacants_crees": postes_crees,
             "departements": Department.objects.count(),
             "postes": JobPosition.objects.count(),
             "roles": JobRole.objects.count(),
         }
+
+    def _ecarts(self, r):
+        """Écarts entre le fichier et la base, qui annulent l'import."""
+        ecarts = []
+        for libelle, obtenu, attendu in (
+            ("employés du fichier présents en base", r["employes_du_fichier"], r["lignes"]),
+            ("employés avec un responsable", r["avec_responsable"], r["responsables_attendus"]),
+            ("employés avec un rôle", r["avec_role"], r["roles_attendus"]),
+            ("mots de passe en clair", r["mots_de_passe_en_clair"], 0),
+        ):
+            if obtenu != attendu:
+                ecarts.append(f"{libelle} : {obtenu}, attendu {attendu}")
+        return ecarts
 
     def _afficher_anomalies(self, anomalies):
         self.stderr.write(f"Anomalies dans le fichier : {len(anomalies)}")
@@ -179,6 +232,8 @@ class Command(BaseCommand):
         )
         ecrire(f"Employés sans poste : {r['sans_poste']}")
         ecrire(f"Dates d'entrée remises à vide : {r['dates_videes']}")
+        ecrire(f"Contrats créés par Horilla puis supprimés : {r['contrats_supprimes']}")
+        ecrire(f"Mots de passe en clair : {r['mots_de_passe_en_clair']}")
         ecrire(f"Postes sans titulaire créés : {r['postes_vacants_crees']}")
         ecrire(
             f"En base : {r['departements']} départements, {r['postes']} postes, "
