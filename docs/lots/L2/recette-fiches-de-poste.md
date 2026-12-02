@@ -578,7 +578,7 @@ Règle : l'intitulé d'un poste ne porte que la fonction, jamais l'entité. L'en
 
 Après harmonisation, une seule fiche par intitulé : Gardien (5 départements), Technicienne de surface (3), Restauratrice (2), Responsable pédagogique (2), Responsable administratif de centre (2), Directeur de centre (2), Moniteur socio-éducatif (2), Technicien agricole (2), Formateur (2).
 
-État de Horilla au 2 décembre 2026 : les 183 agents sont importés avec les intitulés actuels (colonne « Intitulé actuel »). Le renommage des sept postes se fera après validation de ce tableau par les RH ; il ne touche ni aux agents ni aux rôles déjà rattachés.
+État de Horilla au 2 décembre 2026 : après validation des intitulés par les RH, les sept postes ont été renommés dans Horilla (colonne « Intitulé retenu »). Les agents et les rôles rattachés n'ont pas changé : 72 postes, 26 rôles, 179 agents avec poste. Les deux postes des structures partenaires gardent leur intitulé, en attente de décision.
 
 Contrainte Horilla : un poste appartient à un seul département, donc « Gardien » existe en cinq exemplaires, un par département, avec le même nom. Pour « Technicien agricole » et « Formateur », qui ont des spécialités (rôles), la commande de reprise doit rattacher chaque rôle au poste du bon département et non au premier poste de ce nom.
 
