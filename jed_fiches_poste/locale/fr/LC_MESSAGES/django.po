@@ -317,3 +317,22 @@ msgid ""
 msgstr ""
 "L'action n'a pas abouti : la fiche de poste a changé entre-temps. "
 "Réessayez."
+
+msgid "Import fingerprint"
+msgstr "Empreinte de l'import"
+
+msgid "Fingerprint of the text written by the last import."
+msgstr "Empreinte du texte écrit par le dernier import."
+
+#, python-format
+msgid "Copy of %(intitule)s"
+msgstr "Copie de %(intitule)s"
+
+msgid "No validated job description"
+msgstr "Aucune fiche validée"
+
+msgid "No validated job description for this job position."
+msgstr "Aucune fiche validée pour ce poste."
+
+msgid "Download the official file"
+msgstr "Télécharger le fichier officiel"

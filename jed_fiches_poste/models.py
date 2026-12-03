@@ -7,6 +7,7 @@ La version validée reste en vigueur jusqu'à la validation de la nouvelle, qui
 l'archive.
 """
 
+import hashlib
 import re
 
 from django.conf import settings
@@ -61,6 +62,19 @@ class FichePoste(HorillaModel):
         "fiche_superieure",
         "contenu_integral",
         "societe",
+    )
+
+    # Champs recopiés par « Dupliquer » : le texte de la fiche, rien d'autre.
+    CHAMPS_DUPLIQUES = (
+        "mission",
+        "taches",
+        "competences",
+        "profil",
+        "conditions",
+        "horaires",
+        "categorie",
+        "rattachement_texte",
+        "contenu_integral",
     )
 
     reference = models.CharField(
@@ -168,6 +182,13 @@ class FichePoste(HorillaModel):
         verbose_name=_("Job positions"),
     )
     modifie_le = models.DateTimeField(auto_now=True, verbose_name=_("Modified at"))
+    empreinte_import = models.CharField(
+        max_length=64,
+        blank=True,
+        editable=False,
+        verbose_name=_("Import fingerprint"),
+        help_text=_("Fingerprint of the text written by the last import."),
+    )
 
     class Meta:
         verbose_name = _("Job description")
@@ -272,6 +293,28 @@ class FichePoste(HorillaModel):
             raise ValidationError(
                 {"fiche_superieure": _("A job description cannot be its own superior.")}
             )
+
+    # Champs écrits par l'import : leur empreinte dit si le brouillon a été
+    # modifié dans Horilla depuis.
+    CHAMPS_IMPORTES = (
+        "intitule",
+        "categorie",
+        "horaires",
+        "rattachement_texte",
+        "mission",
+        "taches",
+        "competences",
+        "profil",
+        "conditions",
+        "contenu_integral",
+    )
+
+    def empreinte(self):
+        texte = "\x1f".join(str(getattr(self, champ) or "") for champ in self.CHAMPS_IMPORTES)
+        return hashlib.sha256(texte.encode("utf-8")).hexdigest()
+
+    def modifiee_depuis_import(self):
+        return self.empreinte() != self.empreinte_import
 
     @property
     def titre_offre(self):
@@ -449,8 +492,16 @@ class FichePoste(HorillaModel):
                         lien.save()
 
     def dupliquer(self):
-        """Un brouillon neuf, sans poste, à partir de cette fiche."""
-        copie = FichePoste(**{champ: getattr(self, champ) for champ in self.CHAMPS_DE_CONTENU})
+        """
+        Un brouillon neuf à partir de cette fiche : nouvelle référence, intitulé
+        « Copie de … » et texte recopié. Ni fiche supérieure, ni postes, ni
+        validation, ni fichier joint.
+        """
+        copie = FichePoste(
+            intitule=(_("Copy of %(intitule)s") % {"intitule": self.intitule})[:100],
+            societe=self.societe,
+            **{champ: getattr(self, champ) for champ in self.CHAMPS_DUPLIQUES},
+        )
         copie.save()
         return copie
 
@@ -490,13 +541,31 @@ class PosteAvecFiche(HorillaModel):
     _inherit = "base.JobPosition"
 
     def fiche_de_poste_col(self):
-        fiche = FichePoste.pour_poste(self)
+        from horilla.horilla_middlewares import _thread_locals
+        from jed_fiches_poste import droits
+
+        # Un brouillon (référence, statut) n'est montré qu'aux RH. Les autres
+        # voient la dernière version validée, ou « aucune fiche validée ».
+        request = getattr(_thread_locals, "request", None)
+        utilisateur = getattr(request, "user", None)
+        rh = utilisateur is not None and droits.peut_tout_voir(utilisateur)
+        fiche = FichePoste.pour_poste(self, validee_seulement=not rh)
         if fiche is None:
-            contenu = format_html("<span>{}</span>", _("No job description"))
-        else:
+            contenu = format_html(
+                "<span>{}</span>",
+                _("No job description") if rh else _("No validated job description"),
+            )
+        elif utilisateur is not None and droits.peut_voir(utilisateur, fiche):
             contenu = format_html(
                 '<a href="{}" target="_blank">{} — {}</a> <span>({})</span>',
                 fiche.get_absolute_url(),
+                fiche.reference,
+                fiche.intitule,
+                fiche.get_statut_display(),
+            )
+        else:
+            contenu = format_html(
+                "<span>{} — {} ({})</span>",
                 fiche.reference,
                 fiche.intitule,
                 fiche.get_statut_display(),

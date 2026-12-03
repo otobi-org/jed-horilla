@@ -38,8 +38,8 @@
 
     <div class="oh-card" style="padding:1.25rem;margin-bottom:1rem">
         {% include "jed_fiches_poste/_rubriques.html" %}
-        {% if fiche.fichier_source and versions is not None %}
-            <p><a href="{{ fiche.fichier_source.url }}">{% trans "Source file" %}</a></p>
+        {% if fiche.fichier_source %}
+            <p><a href="{% url 'jed-fiches-poste-fichier' fiche.pk %}">{% trans "Download the official file" %}</a></p>
         {% endif %}
     </div>
 

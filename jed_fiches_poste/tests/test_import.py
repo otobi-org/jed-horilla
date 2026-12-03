@@ -224,15 +224,81 @@ class CommandeImportTests(TestCase):
 
     def test_deuxieme_passage_sans_doublon(self):
         self.lancer()
-        gardien = FichePoste.objects.get(reference="FP-01")
-        gardien.mission = "<p>Modifiée à la main.</p>"
-        gardien.save()
         sortie = self.lancer()
         self.assertEqual(FichePoste.objects.count(), 3)
         self.assertIn("Fiches créées : 0", sortie)
         self.assertIn("Fiches mises à jour : 3", sortie)
+        self.assertIn("Fiches protégées (modifiées dans Horilla) : 0", sortie)
+        self.assertEqual(FichePoste.objects.get(reference="FP-01").postes_rattaches().count(), 2)
+
+    def test_un_brouillon_reste_tel_quel_suit_le_document(self):
+        self.lancer()
+        self.chemin.write_text(
+            DOCUMENT.replace("Assurer la sécurité du centre.", "Assurer la sécurité du site."),
+            encoding="utf-8",
+        )
+        self.lancer()
+        self.assertIn("sécurité du site.", FichePoste.objects.get(reference="FP-01").mission)
+
+    def test_un_brouillon_modifie_dans_horilla_n_est_pas_ecrase(self):
+        self.lancer()
+        gardien = FichePoste.objects.get(reference="FP-01")
+        gardien.profil = "<p>Complété par les RH.</p>"
+        gardien.save()
+        sortie = self.lancer()
         gardien.refresh_from_db()
-        self.assertIn("Assurer la sécurité du centre.", gardien.mission)
+        self.assertEqual(gardien.profil, "<p>Complété par les RH.</p>")
+        self.assertIn("Brouillon modifié dans Horilla, non écrasé : FP-01", sortie)
+        self.assertIn("Fiches protégées (modifiées dans Horilla) : 1", sortie)
+        self.assertIn("Fiches mises à jour : 2", sortie)
+        # L'essai à blanc le signale aussi.
+        self.assertIn("Brouillon modifié dans Horilla, non écrasé : FP-01", self.lancer("--dry-run"))
+
+    def test_forcer_ecrase_fiche_par_fiche(self):
+        self.lancer()
+        for reference in ("FP-01", "FP-02"):
+            fiche = FichePoste.objects.get(reference=reference)
+            fiche.profil = "<p>Complété par les RH.</p>"
+            fiche.save()
+        sortie = self.lancer("--forcer", "FP-01")
+        self.assertEqual(FichePoste.objects.get(reference="FP-01").profil, "")
+        self.assertEqual(FichePoste.objects.get(reference="FP-02").profil, "<p>Complété par les RH.</p>")
+        self.assertIn("Brouillon modifié dans Horilla, écrasé (--forcer) : FP-01", sortie)
+        self.assertIn("Brouillon modifié dans Horilla, non écrasé : FP-02", sortie)
+        self.assertIn("Fiches protégées (modifiées dans Horilla) : 1", sortie)
+        # Une fois écrasée, la fiche suit de nouveau le document.
+        self.assertIn("Fiches protégées (modifiées dans Horilla) : 1", self.lancer())
+
+    def test_forcer_une_reference_inconnue_est_refuse(self):
+        with self.assertRaises(CommandError):
+            self.lancer("--forcer", "FP-99")
+
+    def test_forcer_ne_touche_pas_une_fiche_validee(self):
+        self.lancer()
+        rh = creer_employe("Rokhaya").employee_user_id
+        gardien = FichePoste.objects.get(reference="FP-01")
+        gardien.mission = "<p>Validée par les RH.</p>"
+        gardien.save()
+        gardien.valider(rh)
+        sortie = self.lancer("--forcer", "FP-01")
+        gardien.refresh_from_db()
+        self.assertEqual(gardien.mission, "<p>Validée par les RH.</p>")
+        self.assertIn("Fiche déjà validée, non modifiée : FP-01", sortie)
+
+    def test_un_rattachement_ajoute_a_la_main_n_est_jamais_supprime(self):
+        self.lancer()
+        charge = FichePoste.objects.get(reference="FP-03")  # sans poste au manifeste
+        chauffeur = JobPosition.objects.create(
+            job_position="Chauffeur", department_id=self.postes["comptable"].department_id
+        )
+        charge.definir_postes([chauffeur])
+        gardien = FichePoste.objects.get(reference="FP-01")
+        # Passage normal, puis passage forcé : le rattachement manuel reste.
+        self.lancer()
+        self.assertEqual(list(charge.postes_rattaches()), [chauffeur])
+        self.lancer("--forcer", "FP-03")
+        self.assertEqual(list(charge.postes_rattaches()), [chauffeur])
+        # Et les postes du manifeste sont toujours là.
         self.assertEqual(gardien.postes_rattaches().count(), 2)
 
     def test_une_fiche_validee_n_est_jamais_modifiee(self):

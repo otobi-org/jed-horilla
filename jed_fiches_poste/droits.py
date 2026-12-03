@@ -2,7 +2,8 @@
 Qui voit quelle fiche de poste.
 
 - Avec le droit « voir » (groupes RH et Responsable RH) : toutes les fiches.
-- Sinon : les fiches validées du poste de l'agent et des postes de son équipe.
+- Sinon : les fiches validées du poste de l'agent et des postes de son équipe,
+  c'est-à-dire de tous les niveaux en dessous de lui, en lecture seule.
 """
 
 from employee.models import Employee, EmployeeWorkInformation
@@ -25,13 +26,29 @@ def peut_tout_voir(utilisateur):
     return utilisateur.has_perm(VOIR)
 
 
+def equipe(employe):
+    """
+    Identifiants des agents actifs sous un responsable, à tous les niveaux :
+    ses subordonnés directs, les leurs, et ainsi de suite.
+    """
+    if employe is None:
+        return set()
+    trouves, a_visiter = set(), {employe.pk}
+    while a_visiter:
+        suivants = set(
+            tout(EmployeeWorkInformation)
+            .filter(reporting_manager_id__in=a_visiter, employee_id__is_active=True)
+            .values_list("employee_id", flat=True)
+        )
+        # Une boucle dans la hiérarchie ne doit ni tourner sans fin ni placer
+        # le responsable dans sa propre équipe.
+        a_visiter = suivants - trouves - {employe.pk}
+        trouves |= a_visiter
+    return trouves
+
+
 def est_responsable(employe):
-    return (
-        employe is not None
-        and tout(EmployeeWorkInformation)
-        .filter(reporting_manager_id=employe, employee_id__is_active=True)
-        .exists()
-    )
+    return bool(equipe(employe))
 
 
 def _postes_visibles(employe):
@@ -40,7 +57,7 @@ def _postes_visibles(employe):
         return []
     postes = set(
         tout(EmployeeWorkInformation)
-        .filter(reporting_manager_id=employe, employee_id__is_active=True)
+        .filter(employee_id__in=equipe(employe))
         .values_list("job_position_id", flat=True)
     )
     postes.add(
@@ -80,24 +97,20 @@ def agents_visibles(utilisateur, fiche):
     if peut_tout_voir(utilisateur):
         return fiche.agents()
     moi = employe_de(utilisateur)
-    if not est_responsable(moi):
+    membres = equipe(moi)
+    if not membres:
         return None
-    return fiche.agents().filter(employee_work_info__reporting_manager_id=moi)
+    return fiche.agents().filter(pk__in=membres)
 
 
 def peut_voir_onglet(utilisateur, employe):
-    """L'onglet de la fiche employé : l'agent lui-même, son responsable, les RH."""
+    """L'onglet de la fiche employé : l'agent lui-même, ses responsables à tous les niveaux, les RH."""
     if employe is None:
         return False
     if peut_tout_voir(utilisateur) or employe.employee_user_id_id == utilisateur.pk:
         return True
     moi = employe_de(utilisateur)
-    return (
-        moi is not None
-        and tout(EmployeeWorkInformation)
-        .filter(employee_id=employe, reporting_manager_id=moi)
-        .exists()
-    )
+    return employe.pk in equipe(moi)
 
 
 def onglet_accessible(request, instance=None, user_perms=None, *args, **kwargs):

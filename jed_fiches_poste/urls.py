@@ -14,5 +14,6 @@ urlpatterns = [
     path("<int:pk>/archiver/", views.archiver, name="jed-fiches-poste-archiver"),
     path("<int:pk>/creer-offre/", views.creer_offre, name="jed-fiches-poste-offre"),
     path("<int:pk>/pdf/", views.pdf, name="jed-fiches-poste-pdf"),
+    path("<int:pk>/fichier/", views.fichier, name="jed-fiches-poste-fichier"),
     path("employe/<int:pk>/", views.onglet_employe, name="jed-fiches-poste-onglet"),
 ]

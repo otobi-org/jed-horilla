@@ -2,6 +2,7 @@ from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.urls import reverse
 
+from employee.models import EmployeeWorkInformation
 from jed_fiches_poste import droits
 from jed_fiches_poste.models import FichePoste
 from jed_fiches_poste.tests.outils import (
@@ -33,6 +34,12 @@ class DroitsTests(TestCase):
         return reverse(nom, kwargs={"pk": fiche.pk})
 
     # --- Groupes -----------------------------------------------------------
+
+    def test_le_groupe_rh_ne_recoit_pas_le_droit_de_creer_des_offres(self):
+        for nom in ("RH", "Responsable RH"):
+            self.assertFalse(
+                Group.objects.get(name=nom).permissions.filter(codename="add_recruitment").exists(), nom
+            )
 
     def test_les_deux_groupes_existent_avec_leurs_droits(self):
         codes = lambda nom: set(  # noqa: E731
@@ -73,6 +80,65 @@ class DroitsTests(TestCase):
     def test_un_responsable_voit_les_fiches_des_postes_de_son_equipe(self):
         visibles = set(droits.fiches_visibles(self.chef.employee_user_id))
         self.assertEqual(visibles, {self.fiche_comptable, self.fiche_gardien})
+
+    def test_un_responsable_voit_tous_les_niveaux_en_dessous_en_lecture_seule(self):
+        # Cheikh dirige Gora ; Directrice dirige Cheikh : deux niveaux sous elle.
+        directrice = creer_employe("Directrice")
+        info = EmployeeWorkInformation.objects.get(employee_id=self.chef)
+        info.reporting_manager_id = directrice
+        info.save()
+        utilisateur = directrice.employee_user_id
+        self.assertEqual(droits.equipe(directrice), {self.chef.pk, self.gardien.pk})
+        self.assertEqual(
+            set(droits.fiches_visibles(utilisateur)), {self.fiche_comptable, self.fiche_gardien}
+        )
+        self.client.force_login(utilisateur)
+        detail = self.client.get(self.adresse("jed-fiches-poste-detail", self.fiche_gardien))
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(list(detail.context["agents"]), [self.gardien])
+        onglet = self.client.get(reverse("jed-fiches-poste-onglet", kwargs={"pk": self.gardien.pk}))
+        self.assertEqual(onglet.status_code, 200)
+        # Lecture seule.
+        self.assertEqual(
+            self.client.get(self.adresse("jed-fiches-poste-modifier", self.fiche_gardien)).status_code, 403
+        )
+        for nom in ("valider", "archiver", "dupliquer", "reviser", "offre"):
+            reponse = self.client.post(self.adresse(f"jed-fiches-poste-{nom}", self.fiche_gardien))
+            self.assertEqual(reponse.status_code, 403, nom)
+        # Hors de sa ligne hiérarchique : rien.
+        self.assertEqual(
+            self.client.get(reverse("jed-fiches-poste-onglet", kwargs={"pk": self.autre.pk})).status_code, 403
+        )
+
+    def test_une_boucle_dans_la_hierarchie_ne_bloque_pas(self):
+        info = EmployeeWorkInformation.objects.get(employee_id=self.chef)
+        info.reporting_manager_id = self.gardien  # Gora dirige Cheikh, qui dirige Gora
+        info.save()
+        self.assertEqual(droits.equipe(self.chef), {self.gardien.pk})
+        self.assertEqual(droits.equipe(self.gardien), {self.chef.pk})
+
+    def test_fichier_officiel_joint(self):
+        from django.core.files.base import ContentFile
+
+        self.fiche_gardien.fichier_source.save("fiche-gardien.pdf", ContentFile(b"%PDF-fictif"))
+        self.addCleanup(self.fiche_gardien.fichier_source.delete, save=False)
+        adresse = self.adresse("jed-fiches-poste-fichier", self.fiche_gardien)
+        # L'agent télécharge le fichier officiel de sa propre fiche validée.
+        self.client.force_login(self.gardien.employee_user_id)
+        reponse = self.client.get(adresse)
+        self.assertEqual(reponse.status_code, 200)
+        self.assertEqual(b"".join(reponse.streaming_content), b"%PDF-fictif")
+        self.assertContains(
+            self.client.get(reverse("jed-fiches-poste-onglet", kwargs={"pk": self.gardien.pk})), adresse
+        )
+        # Un agent d'un autre poste, non.
+        self.client.force_login(self.autre.employee_user_id)
+        self.assertEqual(self.client.get(adresse).status_code, 403)
+        # Sans fichier joint : introuvable.
+        self.client.force_login(self.chef.employee_user_id)
+        self.assertEqual(
+            self.client.get(self.adresse("jed-fiches-poste-fichier", self.fiche_comptable)).status_code, 404
+        )
 
     def test_les_rh_voient_tout(self):
         self.assertEqual(droits.fiches_visibles(self.rh).count(), 3)

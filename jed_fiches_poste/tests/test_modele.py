@@ -223,6 +223,47 @@ class ValidationTests(TestCase):
         self.assertEqual(copie.postes_rattaches().count(), 0)
         self.assertIsNone(copie.validee_par)
 
+    def test_dupliquer_recopie_le_texte_et_rien_d_autre(self):
+        from django.core.files.base import ContentFile
+
+        chef = creer_fiche(intitule="Chef")
+        fiche = creer_fiche(
+            intitule="Comptable",
+            postes=[self.postes["comptable"]],
+            taches="<p>Tâches.</p>",
+            competences="<p>Compétences.</p>",
+            profil="<p>Profil.</p>",
+            conditions="<p>Conditions.</p>",
+            contenu_integral="<p>Texte intégral.</p>",
+            fiche_superieure=chef,
+            societe=self.societe,
+        )
+        fiche.fichier_source.save("fiche.pdf", ContentFile(b"%PDF-fictif"))
+        self.addCleanup(fiche.fichier_source.delete, save=False)
+        fiche.valider(self.rh)
+        fiche.creer_revision().valider(self.rh)  # la fiche d'origine est en version 2
+        origine = FichePoste.objects.get(reference=fiche.reference, statut=FichePoste.VALIDEE)
+        copie = origine.dupliquer()
+        copie.refresh_from_db()
+        # Recopié : les rubriques et le texte intégral.
+        for champ in ("mission", "taches", "competences", "profil", "conditions", "contenu_integral"):
+            self.assertEqual(getattr(copie, champ), getattr(origine, champ), champ)
+        # Neuf : référence et intitulé.
+        self.assertNotEqual(copie.reference, origine.reference)
+        self.assertEqual(copie.intitule, "Copy of Comptable")
+        # Non recopié.
+        self.assertIsNone(copie.fiche_superieure)
+        self.assertEqual(copie.postes_rattaches().count(), 0)
+        self.assertEqual((copie.statut, copie.version), (FichePoste.BROUILLON, 1))
+        self.assertIsNone(copie.version_precedente)
+        self.assertIsNone(copie.validee_par)
+        self.assertIsNone(copie.date_validation)
+        self.assertFalse(copie.fichier_source)
+
+    def test_dupliquer_un_intitule_long_reste_dans_la_limite(self):
+        copie = creer_fiche(intitule="x" * 100).dupliquer()
+        self.assertEqual(len(copie.intitule), 100)
+
     def test_les_modifications_sont_tracees_par_auditlog(self):
         from auditlog.models import LogEntry
 

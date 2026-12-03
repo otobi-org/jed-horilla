@@ -4,8 +4,12 @@ Import initial des fiches de poste à partir du document de référence.
     python manage.py jed_fiches_poste_import --source data/referentiels/fiches-de-poste-horilla.md --dry-run
     python manage.py jed_fiches_poste_import --source data/referentiels/fiches-de-poste-horilla.md
 
-Rejouable : une fiche est retrouvée par sa référence. Un brouillon est mis à
-jour ; une fiche déjà validée n'est jamais modifiée. Aucun poste n'est créé.
+Rejouable : une fiche est retrouvée par sa référence.
+- Un brouillon resté tel que l'import l'a écrit est mis à jour.
+- Un brouillon modifié dans Horilla depuis n'est pas écrasé : il est signalé.
+  « --forcer FP-xx » (répétable) l'écrase, fiche par fiche.
+- Une fiche validée ou archivée n'est jamais modifiée, même avec --forcer.
+- Un rattachement à un poste n'est jamais supprimé ; aucun poste n'est créé.
 """
 
 from pathlib import Path
@@ -25,6 +29,13 @@ class Command(BaseCommand):
         parser.add_argument("--source", required=True, help="Chemin du document Markdown.")
         parser.add_argument("--dry-run", action="store_true", help="Essai à blanc : rien n'est écrit.")
         parser.add_argument("--societe", help="Nom de la société (inutile s'il n'y en a qu'une).")
+        parser.add_argument(
+            "--forcer",
+            action="append",
+            default=[],
+            metavar="FP-xx",
+            help="Écrase le brouillon de cette référence même s'il a été modifié dans Horilla. Répétable.",
+        )
 
     def handle(self, *args, **options):
         try:
@@ -40,7 +51,11 @@ class Command(BaseCommand):
             (self._cle(poste.department_id.department), self._cle(poste.job_position)): poste
             for poste in tout(JobPosition).select_related("department_id")
         }
-        self.compteurs = {"creees": 0, "mises_a_jour": 0, "ignorees": 0, "erreurs": 0}
+        self.forcer = {reference.strip().upper() for reference in options["forcer"]}
+        inconnues = sorted(self.forcer - {fiche.reference for fiche in fiches})
+        if inconnues:
+            raise CommandError("--forcer : référence absente du document : " + ", ".join(inconnues))
+        self.compteurs = {"creees": 0, "mises_a_jour": 0, "protegees": 0, "ignorees": 0, "erreurs": 0}
         self.messages, self.rubriques = [], []
 
         with transaction.atomic():
@@ -86,6 +101,15 @@ class Command(BaseCommand):
         creation = fiche is None
         if creation:
             fiche = FichePoste(reference=lue.reference)
+        elif fiche.modifiee_depuis_import():
+            if lue.reference not in self.forcer:
+                self.compteurs["protegees"] += 1
+                self.messages.append(
+                    f"Brouillon modifié dans Horilla, non écrasé : {lue.reference} "
+                    f"(--forcer {lue.reference} pour l'écraser)"
+                )
+                return
+            self.messages.append(f"Brouillon modifié dans Horilla, écrasé (--forcer) : {lue.reference}")
 
         fiche.intitule = lue.intitule
         fiche.categorie = lue.categorie
@@ -95,9 +119,11 @@ class Command(BaseCommand):
         fiche.contenu_integral = contenu.markdown_en_html(lue.texte)
         for rubrique in contenu.RUBRIQUES:
             setattr(fiche, rubrique, contenu.markdown_en_html(lue.rubriques[rubrique]))
+        fiche.empreinte_import = fiche.empreinte()
         fiche.save()
 
-        postes = []
+        # Les postes déjà rattachés restent : l'import ajoute, il ne retire jamais.
+        postes = list(fiche.postes_rattaches())
         for departement, intitule in lue.postes:
             poste = self.postes.get((self._cle(departement), self._cle(intitule)))
             if poste is None:
@@ -117,7 +143,8 @@ class Command(BaseCommand):
                     f"{lue.reference} | {departement} : {intitule}"
                 )
                 continue
-            postes.append(poste)
+            if poste not in postes:
+                postes.append(poste)
         fiche.definir_postes(postes)
 
         if len(fiche.intitule) > LONGUEUR_TITRE_OFFRE and not fiche.intitule_court:
@@ -137,6 +164,7 @@ class Command(BaseCommand):
         ecrire(f"Références lues : {lues}")
         ecrire(f"Fiches créées : {self.compteurs['creees']}")
         ecrire(f"Fiches mises à jour : {self.compteurs['mises_a_jour']}")
+        ecrire(f"Fiches protégées (modifiées dans Horilla) : {self.compteurs['protegees']}")
         ecrire(f"Fiches ignorées (déjà validées ou archivées) : {self.compteurs['ignorees']}")
         ecrire(f"Fiches en erreur : {self.compteurs['erreurs']}")
         if self.messages:

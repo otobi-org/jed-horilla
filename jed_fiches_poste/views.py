@@ -5,7 +5,7 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError
 from django.db.models import Q
-from django.http import HttpResponse, HttpResponseNotAllowed
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.utils.translation import gettext as _
@@ -151,7 +151,7 @@ def detail(request, pk):
             "peut_modifier": request.user.has_perm(droits.MODIFIER),
             "peut_ajouter": request.user.has_perm(droits.AJOUTER),
             "peut_valider": request.user.has_perm(droits.VALIDER),
-            "peut_creer_offre": request.user.has_perm(droits.VOIR)
+            "peut_creer_offre": request.user.has_perm(droits.VALIDER)
             and request.user.has_perm(droits.CREER_OFFRE),
         },
     )
@@ -267,7 +267,8 @@ def creer_offre(request, pk):
             % {"titre": offre.title},
         )
 
-    return _action(request, pk, [droits.VOIR, droits.CREER_OFFRE], traitement)
+    # Double exigence : valider les fiches et créer des offres dans le Recrutement.
+    return _action(request, pk, [droits.VALIDER, droits.CREER_OFFRE], traitement)
 
 
 @connexion_requise
@@ -293,6 +294,22 @@ def pdf(request, pk):
         f'attachment; filename="fiche-de-poste-{fiche.reference}-v{fiche.version}.pdf"'
     )
     return reponse
+
+
+@connexion_requise
+def fichier(request, pk):
+    """
+    Le fichier officiel joint à la fiche, pour qui peut voir la fiche. L'adresse
+    directe du fichier reste protégée par Horilla (droit de voir toutes les fiches).
+    """
+    fiche = _fiche_visible(request, pk)
+    if not fiche.fichier_source:
+        raise Http404
+    return FileResponse(
+        fiche.fichier_source.open("rb"),
+        as_attachment=True,
+        filename=fiche.fichier_source.name.rsplit("/", 1)[-1],
+    )
 
 
 # --- Onglet de la fiche employé ----------------------------------------------

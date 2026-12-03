@@ -67,8 +67,8 @@ Conséquences de la décision 7, à connaître :
 - Groupes « RH » et « Responsable RH », créés après la migration s'ils n'existent pas.
 - Valider et archiver demandent `valider_ficheposte`.
 - Aucun écran ne supprime une fiche.
-- « Créer une offre » demande aussi le droit Horilla `recruitment.add_recruitment` : l'application ne contourne pas les droits du Recrutement.
-- Sans le droit de voir toutes les fiches : un agent voit la fiche **validée** de son poste, un responsable celles des postes de son équipe.
+- « Créer une offre » demande le droit de valider les fiches et le droit Horilla `recruitment.add_recruitment`, qui n'est donné à aucun des deux groupes : le chef de projet l'attribue aux personnes.
+- Sans le droit de voir toutes les fiches : un agent voit la fiche **validée** de son poste, un responsable celles des postes de son équipe, à tous les niveaux en dessous de lui, en lecture seule.
 
 ## Import
 
@@ -76,7 +76,9 @@ Règles de la section 5 de la fiche de tâche. Précisions :
 
 - la société est la seule société de la base, ou celle donnée par `--societe` ;
 - le texte sous un intertitre `####` (FP-11, version du CREPE) est réparti dans les mêmes rubriques, précédé de cet intertitre ;
-- une fiche dont une version est validée ou archivée n'est jamais touchée.
+- une fiche dont une version est validée ou archivée n'est jamais touchée ;
+- un brouillon modifié dans Horilla depuis l'import n'est pas écrasé, sauf `--forcer FP-xx` ;
+- un rattachement à un poste n'est jamais supprimé par l'import.
 
 ## Tâches
 
@@ -94,5 +96,4 @@ Règles de la section 5 de la fiche de tâche. Précisions :
 
 ## Questions pour le chef de projet
 
-1. Un agent voit-il la fiche de son poste tant qu'elle est en brouillon ? Le plan retient : non, seulement une fois validée.
-2. Le groupe « RH » doit-il recevoir le droit de créer des offres dans le Recrutement, ou ses membres sont-ils aussi placés dans un groupe Horilla qui l'a déjà (« Recruiter », « HR Manager ») ?
+Les questions de ce plan ont reçu leur réponse le 3 décembre 2026 : voir `docs/lots/L2/journal.md`.

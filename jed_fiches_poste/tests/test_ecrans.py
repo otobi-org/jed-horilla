@@ -45,7 +45,7 @@ class OngletEmployeTests(TestCase):
         self.client.force_login(self.sans_fiche.employee_user_id)
         reponse = self.onglet(self.sans_fiche)
         self.assertEqual(reponse.status_code, 200)
-        self.assertContains(reponse, "No job description")
+        self.assertContains(reponse, "No validated job description")
         self.assertNotContains(reponse, "Veiller sur le centre.")
 
     def test_un_brouillon_n_est_pas_montre_a_l_agent(self):
@@ -54,6 +54,26 @@ class OngletEmployeTests(TestCase):
         self.assertNotContains(self.onglet(self.sans_fiche), "Secret.")
         self.client.force_login(self.responsable_rh)
         self.assertContains(self.onglet(self.sans_fiche), "Secret.")
+
+    def test_pendant_une_revision_l_agent_voit_la_derniere_version_validee(self):
+        revision = self.fiche.creer_revision()
+        revision.mission = "<p>Texte de la future version.</p>"
+        revision.save()
+        self.client.force_login(self.gardien.employee_user_id)
+        reponse = self.onglet(self.gardien)
+        self.assertContains(reponse, "Veiller sur le centre.")
+        self.assertNotContains(reponse, "Texte de la future version.")
+        self.assertEqual(reponse.context["fiche"], self.fiche)
+        # Le brouillon de révision lui est fermé, la version validée ouverte.
+        self.assertEqual(
+            self.client.get(reverse("jed-fiches-poste-detail", kwargs={"pk": revision.pk})).status_code, 403
+        )
+        self.assertEqual(
+            self.client.get(reverse("jed-fiches-poste-pdf", kwargs={"pk": self.fiche.pk})).status_code, 200
+        )
+        # Après validation, il voit la nouvelle version.
+        revision.valider(self.responsable_rh)
+        self.assertContains(self.onglet(self.gardien), "Texte de la future version.")
 
     def test_le_responsable_voit_l_onglet_de_son_equipe(self):
         self.client.force_login(self.chef.employee_user_id)
@@ -65,11 +85,50 @@ class OngletEmployeTests(TestCase):
 
 
 class PagePosteTests(TestCase):
-    def test_le_poste_sait_presenter_sa_fiche(self):
+    def bloc(self, poste, utilisateur):
+        """Le bloc de la page du poste tel que le voit cet utilisateur."""
+        from types import SimpleNamespace
+
+        from horilla.horilla_middlewares import _thread_locals
+
+        ancien = getattr(_thread_locals, "request", None)
+        _thread_locals.request = SimpleNamespace(user=utilisateur) if utilisateur else None
+        try:
+            return str(poste.fiche_de_poste_col())
+        finally:
+            _thread_locals.request = ancien
+
+    def test_un_brouillon_n_est_montre_qu_aux_rh_sur_la_page_du_poste(self):
         societe, postes = creer_organisation()
-        self.assertIn("No job description", str(postes["comptable"].fiche_de_poste_col()))
-        fiche = creer_fiche("Comptable", postes=[postes["comptable"]])
-        self.assertIn(fiche.reference, str(postes["comptable"].fiche_de_poste_col()))
+        rh = creer_employe("Rokhaya").employee_user_id
+        mettre_dans_groupe(rh, "Responsable RH")
+        agent = creer_employe("Gora", postes["comptable"]).employee_user_id
+        poste = postes["comptable"]
+
+        self.assertIn("No job description", self.bloc(poste, rh))
+        self.assertIn("No validated job description", self.bloc(poste, agent))
+
+        fiche = creer_fiche("Comptable", postes=[poste])
+        # Brouillon : référence et statut pour les RH seulement.
+        self.assertIn(fiche.reference, self.bloc(poste, rh))
+        self.assertIn("Draft", self.bloc(poste, rh))
+        for vu in (self.bloc(poste, agent), self.bloc(poste, None)):
+            self.assertNotIn(fiche.reference, vu)
+            self.assertNotIn("Draft", vu)
+            self.assertIn("No validated job description", vu)
+
+        # Validée : tout le monde la voit ; l'agent du poste a le lien.
+        fiche.valider(rh)
+        self.assertIn(fiche.reference, self.bloc(poste, agent))
+        self.assertIn(fiche.get_absolute_url(), self.bloc(poste, agent))
+
+        # En révision : les autres voient toujours la version validée, pas le brouillon.
+        revision = fiche.creer_revision()
+        vu = self.bloc(poste, agent)
+        self.assertIn(fiche.get_absolute_url(), vu)
+        self.assertNotIn(revision.get_absolute_url(), vu)
+        self.assertIn("Validated", vu)
+        self.assertNotIn("Draft", vu)
 
     def test_la_page_du_poste_affiche_le_bloc(self):
         from base.cbv.job_position import JobPositionDetailView
@@ -135,6 +194,18 @@ class CreerOffreTests(TestCase):
         longue.valider(self.rh)
         self.creer_offre(longue)
         self.assertEqual(Recruitment.default.get().title, "Responsable des installations solaires")
+
+    def test_sans_le_droit_de_valider_pas_d_offre(self):
+        # Groupe « RH » avec le droit Horilla de créer une offre : il manque le droit de valider.
+        autre = creer_employe("Ramata").employee_user_id
+        mettre_dans_groupe(autre, "RH")
+        donner_droits(autre, "add_recruitment", application="recruitment")
+        self.fiche.valider(self.rh)
+        self.client.force_login(autre)
+        self.assertEqual(self.creer_offre(self.fiche).status_code, 403)
+        self.assertEqual(Recruitment.default.count(), 0)
+        detail = self.client.get(reverse("jed-fiches-poste-detail", kwargs={"pk": self.fiche.pk}))
+        self.assertFalse(detail.context["peut_creer_offre"])
 
     def test_sans_le_droit_du_recrutement_pas_d_offre(self):
         autre = creer_employe("Ramata").employee_user_id

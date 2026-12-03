@@ -39,3 +39,22 @@ Questions (chef de projet), en plus des trois ci-dessus :
 8. « Dupliquer » recopie le texte intégral et la fiche supérieure. Voulu ?
 
 Pour : le chef de projet.
+
+### 3 décembre 2026 — Claude Code — décisions du chef de projet sur jed_fiches_poste
+
+Décisions reçues et appliquées, chacune avec son test :
+1. Un agent ne voit pas de brouillon ; pendant une révision il voit la dernière version validée.
+2. « Créer une offre » exige le droit de valider les fiches et le droit Horilla de créer une offre. Ce droit Horilla n'est donné à aucun des deux groupes : le chef de projet l'attribue aux personnes.
+3. Import : un brouillon modifié dans Horilla n'est pas écrasé et il est signalé ; un rattachement n'est jamais supprimé ; `--forcer FP-xx` écrase fiche par fiche (jamais une fiche validée ou archivée). La fiche garde l'empreinte du texte écrit par l'import (`empreinte_import`).
+4. Sur la page du poste, la référence et le statut d'un brouillon ne sont montrés qu'aux RH ; les autres voient la dernière version validée ou « aucune fiche validée ».
+5. Un responsable voit, en lecture seule, les fiches et les agents de tous les niveaux en dessous de lui.
+6. L'agent télécharge le PDF de la version validée de sa fiche et le fichier officiel joint. La fiche signée individuellement est hors de ce lot.
+7. « Dupliquer » recopie les rubriques et le texte intégral, avec une nouvelle référence et l'intitulé « Copie de … » ; ni fiche supérieure, ni postes, ni statut, version, validation, ni fichier joint.
+
+Vérifié : 93 tests verts sur SQLite ; `check` et `makemigrations --check` sans remarque pour l'application.
+
+À confirmer : « Dupliquer » recopie aussi la catégorie, les horaires et le supérieur indiqué par la fiche (texte libre), que la décision 7 ne cite pas.
+
+Reste : inchangé (tests sous PostgreSQL, `migrate`, import, mise en service, contrôle des écrans dans un navigateur, recette RH). Cette série de changements n'a pas été relue par jed-relecteur.
+
+Pour : jed-relecteur, puis le chef de projet.
