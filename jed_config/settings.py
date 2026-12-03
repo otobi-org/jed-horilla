@@ -68,6 +68,9 @@ JED_CONGES_JUSTIFICATIF_MALADIE = _reglage("JED_CONGES_JUSTIFICATIF_MALADIE", "c
 # Postes qui tiennent les niveaux « RH » et « Directeur exécutif » du circuit.
 JED_CONGES_POSTE_RH = _reglage("JED_CONGES_POSTE_RH", "Responsable ressources humaines")
 JED_CONGES_POSTE_DIRECTEUR = _reglage("JED_CONGES_POSTE_DIRECTEUR", "Directeur exécutif")
+JED_CONGES_TYPES_EMPLOI_STAGIAIRES = [
+    nom.strip() for nom in _reglage("JED_CONGES_TYPES_EMPLOI_STAGIAIRES", "Stagiaire").split(",") if nom.strip()
+]
 # Fêtes à date fixe : « par_annee » (une ligne par année du document) ou
 # « recurrent » (une seule ligne, case « récurrent » de Horilla).
 JED_FERIES_DATES_FIXES = _reglage("JED_FERIES_DATES_FIXES", "par_annee")

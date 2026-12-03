@@ -1,0 +1,8 @@
+# Majoration du congé annuel pour ancienneté (CCNI, art. 70). Source : data/referentiels/regles-conges-horilla.md, section 4.
+# en_vigueur_le : date à partir de laquelle JED applique ce barème dans Horilla (ici, la date du document de référence).
+# annees : années de service dans l'entreprise ; jours : jours ouvrables ajoutés au droit annuel.
+en_vigueur_le;annees;jours
+2026-12-03;10;1
+2026-12-03;15;2
+2026-12-03;20;3
+2026-12-03;25;7
