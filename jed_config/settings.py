@@ -18,6 +18,7 @@ from horilla.settings import INSTALLED_APPS, SIDEBARS
 
 APPLICATIONS_JED = [
     "jed_fiches_poste",
+    "jed_politiques",
 ]
 
 # Les listes sont complétées sur place, sans en créer de nouvelles : des
