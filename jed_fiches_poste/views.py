@@ -8,6 +8,8 @@ from django.db.models import Q
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
+from django.urls import reverse
+from django.views.decorators.cache import never_cache
 from django.utils.translation import gettext as _
 
 from base.models import Department
@@ -63,6 +65,22 @@ def _rubriques(fiche):
 
 
 # --- Listes -----------------------------------------------------------------
+
+
+@never_cache
+@connexion_requise
+def depuis_reglages(request):
+    """Relais de l'entrée des Réglages vers la liste des fiches.
+
+    La colonne des réglages charge ses liens par htmx et ne garde de la réponse
+    que le panneau des réglages : la liste n'en a pas. On demande donc au
+    navigateur d'aller à la liste.
+    """
+    if request.headers.get("HX-Request") and request.headers.get("Sec-Fetch-Mode") != "navigate":
+        reponse = HttpResponse()
+        reponse["HX-Redirect"] = reverse("jed-fiches-poste-liste")
+        return reponse
+    return redirect("jed-fiches-poste-liste")
 
 
 @connexion_requise

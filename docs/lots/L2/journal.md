@@ -109,3 +109,19 @@ Reste :
 - migration en attente dans le cœur (`horilla_documents`), décision du chef de projet.
 
 Pour : le chef de projet, puis les RH (recette).
+
+### 3 décembre 2026 — Claude Code, jed-relecteur — entrée « Fiches de poste » dans les réglages
+
+Fait, à la demande du chef de projet : entrée « Fiches de poste » dans la page Réglages, rubrique « Organisation », après « Postes » (`jed_fiches_poste/reglages.py`, vue relais `depuis_reglages`, décision `docs/decisions/2026-12-03-entree-reglages-organisation.md`). Aucun fichier du cœur modifié. Deux relectures de jed-relecteur : un point bloquant à la première (le clic vidait le panneau des réglages), corrigé ; aucun à la seconde, dont les deux points à corriger (vraie navigation, cache) sont traités.
+
+Vérifié : 107 tests verts sous PostgreSQL (11 nouveaux) ; `check` sans remarque.
+
+Reste :
+- branche `lot-L2/fiches-poste-reglages` non fusionnée, services non redémarrés : l'entrée n'est pas encore sur le site ;
+- le clic dans un navigateur n'est pas vérifié : à la recette, contrôler le clic, le retour arrière vers les réglages et la session expirée ;
+- le repli n'est testé que pour `BaseSettings` absent ;
+- les corrections de la seconde relecture n'ont pas été relues.
+
+Questions (chef de projet) : l'insertion à l'exécution dans une rubrique du cœur est-elle acceptée au regard de la règle 1 ? Un responsable qui n'est pas RH voit une rubrique « Organisation » réduite à cette seule entrée : voulu ?
+
+Pour : le chef de projet.

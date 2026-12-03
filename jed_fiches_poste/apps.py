@@ -24,4 +24,9 @@ class JedFichesPosteConfig(AppConfig):
             if not auditlog.contains(modele):
                 auditlog.register(modele)
 
+        # Entrée de la page Réglages, rubrique « Organisation ».
+        from jed_fiches_poste.reglages import declarer_entree
+
+        declarer_entree()
+
         post_migrate.connect(creer_groupes, sender=self)
