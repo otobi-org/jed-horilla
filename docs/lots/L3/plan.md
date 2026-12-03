@@ -20,7 +20,7 @@ Aucun fichier du cœur n'est modifié. L'application `jed_conges` est ajoutée p
 | `jed_conges/circuit.py` | Circuit de validation par type de congé (section 5) |
 | `jed_conges/controles.py` | Contrôles à la demande : ancienneté, délai (D4), prise anticipée (D3) |
 | `jed_conges/models.py` | `ElementParametre` (traces), `RegleTypeConge`, `MajorationAnciennete`, `MajorationAppliquee` |
-| `jed_conges/middleware.py`, `jed_conges/correctif_coeur.py` | Décisions en transaction ; ordre des niveaux (correctif à approuver) |
+| `jed_conges/middleware.py`, `jed_conges/correctif_coeur.py` | Décisions en transaction ; ordre des niveaux (correctif approuvé) |
 | `jed_conges/tests/` | 126 tests, écrits avant le code, lancés sous PostgreSQL |
 
 Toutes les commandes qui écrivent ont `--dry-run`. `jed_conges_controle` n'écrit rien dans la base.
@@ -58,9 +58,9 @@ Après un changement de réglage : rejouer `jed_conges_parametrage`, puis `jed_c
 - **Contrôles à la demande** : 6 mois d'ancienneté pour la permission familiale, délai D4 pour le congé annuel (les RH peuvent saisir hors délai), 12 mois de service si D3 vaut `non`.
 - **Majoration pour ancienneté**, **contrôle annuel** : commandes à lancer par les RH ou le devops.
 
-## Défaut du cœur constaté, et correctif à approuver
+## Défaut du cœur constaté, et correctif approuvé
 
-`LeaveRequest.multiple_approvals()` lit les niveaux sans les trier, et les vues clôturent la demande quand « le dernier de la liste » valide. Sous PostgreSQL, le vrai dernier niveau peut ne pas clore la demande, ou un niveau intermédiaire la clore. `jed_conges/correctif_coeur.py` remplace cette méthode à l'exécution par une version triée, sans modifier un fichier du cœur. **C'est une retouche du comportement du cœur : elle attend l'accord du chef de projet** (`docs/decisions/2026-12-03-ordre-des-niveaux-de-validation.md`).
+`LeaveRequest.multiple_approvals()` lit les niveaux sans les trier, et les vues clôturent la demande quand « le dernier de la liste » valide. Sous PostgreSQL, le vrai dernier niveau peut ne pas clore la demande, ou un niveau intermédiaire la clore. `jed_conges/correctif_coeur.py` remplace cette méthode à l'exécution par une version triée, sans modifier un fichier du cœur. C'est une retouche du comportement du cœur, approuvée par le chef de projet le 3 décembre 2026 (`docs/decisions/2026-12-03-ordre-des-niveaux-de-validation.md`).
 
 ## Écarts avec les documents
 

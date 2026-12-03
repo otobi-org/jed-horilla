@@ -20,3 +20,10 @@ Vérifié : `test jed_conges` : 126 tests, 125 verts, 1 sauté ; `test leave` : 
 Reste : l'accord du chef de projet sur `jed_conges/correctif_coeur.py` bloque la fusion. Non vérifié : formulaires HTTP de modification, validations simultanées, suite Horilla hors `leave`, retour arrière de la migration, comportement sous gunicorn.
 Questions : voir l'entrée précédente, plus : l'API de Horilla est-elle utilisée à JED (défaut du cœur sur le refus par l'API).
 Pour : le chef de projet.
+
+### 2026-12-03 — Claude Code — accord du chef de projet (`lot-L3/conges`)
+Fait : le chef de projet approuve le correctif à l'exécution de l'ordre des niveaux, et les comportements actuels du circuit (déblocage par un administrateur en l'absence d'un titulaire ; demande refusée ré-approuvable par un administrateur seulement). Décision consignée.
+Vérifié : rien de nouveau à vérifier (documentation et commentaire seulement).
+Reste : fusion dans `jedhr-20`, `migrate` et mise en service, sur accord exprès. Signalement des deux défauts au projet Horilla.
+Questions (chef de projet) : l'API de Horilla est-elle utilisée à JED ; date d'appréciation de l'ancienneté pour la majoration.
+Pour : le chef de projet.

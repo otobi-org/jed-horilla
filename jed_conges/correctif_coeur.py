@@ -1,7 +1,7 @@
 """
 Correctif d'un défaut du cœur de Horilla 2.4.0, appliqué à l'exécution, sans
-modifier un fichier du cœur. À FAIRE APPROUVER PAR LE CHEF DE PROJET avant
-fusion (CLAUDE.md, règles 1 et 6) : docs/decisions/2026-12-03-ordre-des-niveaux-de-validation.md.
+modifier un fichier du cœur. Approuvé par le chef de projet le 3 décembre 2026
+(CLAUDE.md, règles 1 et 6) : docs/decisions/2026-12-03-ordre-des-niveaux-de-validation.md.
 
 Le défaut : LeaveRequest.multiple_approvals() (leave/models.py) lit les
 niveaux de validation d'une demande sans les trier, et les vues d'approbation
