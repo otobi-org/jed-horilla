@@ -125,3 +125,22 @@ Reste :
 Questions (chef de projet) : l'insertion à l'exécution dans une rubrique du cœur est-elle acceptée au regard de la règle 1 ? Un responsable qui n'est pas RH voit une rubrique « Organisation » réduite à cette seule entrée : voulu ?
 
 Pour : le chef de projet.
+
+### 3 décembre 2026 — Claude Code — politiques, discipline et FAQ (jed_politiques)
+
+Fait : document source versé dans `data/referentiels/ethique-discipline-horilla.md` (avec trois titres courts ajoutés, à valider) ; application `jed_politiques` (lecture du document, trace `ElementImporte`, commande `jed_politiques_import`, migration initiale) ; plan `docs/lots/L2/plan-politiques-discipline.md`. Aucun fichier du cœur modifié. L'entrée « Fiches de poste » des réglages a été fusionnée dans `jedhr-20` et mise en service avec l'accord du chef de projet.
+
+Vérifié : 128 tests verts sous PostgreSQL (21 nouveaux pour `jed_politiques`, 107 pour `jed_fiches_poste`) ; `check` et `makemigrations --check` sans remarque pour les deux applications.
+
+Reste :
+- relecture, fusion, `migrate`, essai à blanc et import sur la base en service ;
+- pièces jointes de P1, P9 et P10 à joindre à la main ;
+- validation du document par le Directeur exécutif et le responsable RH, puis `--publier` ;
+- rendu des politiques non contrôlé dans un navigateur.
+
+Questions (chef de projet) :
+1. Cette tâche relève-t-elle bien du lot L2 ?
+2. Les trois titres courts (P2, P5, P6) conviennent-ils ?
+3. `Policy.delete()` du cœur échoue quand on l'appelle sur une politique (l'écran de Horilla supprime par requête et n'est pas touché) : à signaler en amont ?
+
+Pour : jed-relecteur, puis le chef de projet.

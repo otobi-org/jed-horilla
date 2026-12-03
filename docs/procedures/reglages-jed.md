@@ -81,3 +81,12 @@ Après chaque `migrate`, `jed_fiches_poste` crée les deux groupes s'ils n'exist
 ```
 
 L'essai à blanc n'écrit rien. L'import réel se fait après accord du chef de projet.
+
+## Import des politiques, des types de sanction et de la FAQ
+
+```bash
+./venv/bin/python manage.py jed_politiques_import --source data/referentiels/ethique-discipline-horilla.md --dry-run
+./venv/bin/python manage.py jed_politiques_import --source data/referentiels/ethique-discipline-horilla.md
+```
+
+Tant que le document n'est pas validé, les politiques sont chargées sans « visible par tous » et la FAQ n'est pas chargée. Après validation par le Directeur exécutif et le responsable RH, ajouter `--publier`. Les pièces jointes se chargent à la main dans Horilla. Les règles sont dans `docs/lots/L2/plan-politiques-discipline.md`.
