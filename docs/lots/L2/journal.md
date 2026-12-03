@@ -158,3 +158,20 @@ Questions (chef de projet) :
 4. `Policy.delete()` du cœur échoue hors de l'écran de Horilla : à signaler en amont ?
 
 Pour : le chef de projet.
+
+### 3 décembre 2026 — Claude Code — fusion de jed_politiques et import sur la base en service
+
+Décision du chef de projet : importer malgré la limite de l'API du cœur (les politiques non publiées se lisent par l'API pour tout utilisateur connecté).
+
+Fait : fusion de `lot-L2/politiques-discipline` dans `jedhr-20` (56a7fd068) ; `migrate` (`jed_politiques.0001_initial`, seule migration en attente) ; essai à blanc, puis import réel.
+
+Vérifié : essai à blanc et import sans erreur, mêmes chiffres. Dans la base : 10 politiques, aucune publiée, toutes rattachées à la société ; 5 types d'actions disciplinaires (seul « Licenciement » bloque la connexion) ; aucune question de FAQ ; 15 traces d'import.
+
+Reste :
+- services non redémarrés (inutile pour ces données : les écrans sont ceux du cœur) ;
+- rendu des politiques non contrôlé dans un navigateur ;
+- pièces jointes de P1, P9 et P10, à joindre après validation ;
+- validation du document, puis `--publier` (politiques visibles de tous, 21 questions de FAQ) ;
+- questions 2 à 4 de l'entrée précédente, toujours ouvertes.
+
+Pour : le chef de projet, puis les RH.
