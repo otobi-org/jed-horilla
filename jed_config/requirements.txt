@@ -1,0 +1,6 @@
+# Dépendances de JED : celles de Horilla, plus celles des modules jed_*.
+#   ./venv/bin/pip install -r jed_config/requirements.txt
+-r ../requirements.txt
+
+# jed_fiches_poste : conversion des fiches de poste de Markdown en HTML à l'import.
+Markdown==3.11.4

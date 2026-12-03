@@ -1,0 +1,31 @@
+{% load i18n basefilters %}<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+    @page { size: A4; margin: 2cm; }
+    body { font-family: Helvetica, sans-serif; font-size: 10.5pt; color: #111; }
+    h1 { font-size: 16pt; margin: 0 0 4pt 0; }
+    h2 { font-size: 12pt; margin: 14pt 0 4pt 0; border-bottom: 0.5pt solid #999; }
+    table.infos td { padding: 3pt 6pt 3pt 0; vertical-align: top; }
+    .pied { margin-top: 28pt; }
+    .pied td { width: 50%; padding-top: 30pt; border-top: 0.5pt solid #999; }
+</style>
+</head>
+<body>
+    <p>{% trans "Job description" %} {{ fiche.reference }} · {% trans "Version" %} {{ fiche.version }} · {{ fiche.get_statut_display }}{% if fiche.date_validation %} · {% trans "Validated on" %} {{ fiche.date_validation|date:"d/m/Y" }}{% endif %}</p>
+    <h1>{{ fiche.intitule }}</h1>
+    <table class="infos">
+        <tr><td><strong>{% trans "Category" %}</strong></td><td>{{ fiche.categorie|default:"—" }}</td></tr>
+        <tr><td><strong>{% trans "Working hours" %}</strong></td><td>{{ fiche.horaires|default:"—" }}</td></tr>
+        <tr><td><strong>{% trans "Superior" %}</strong></td><td>{% if fiche.fiche_superieure %}{{ fiche.fiche_superieure.intitule }}{% else %}{{ fiche.rattachement_texte|default:"—" }}{% endif %}</td></tr>
+        <tr><td><strong>{% trans "Job positions" %}</strong></td><td>{% for poste in postes %}{{ poste.department_id.department }} : {{ poste.job_position }}{% if not forloop.last %} ; {% endif %}{% empty %}—{% endfor %}</td></tr>
+    </table>
+    {% for titre, contenu in rubriques %}
+        {% if contenu %}<h2>{{ titre }}</h2>{{ contenu|sanitize_html }}{% endif %}
+    {% endfor %}
+    <table class="pied" width="100%">
+        <tr><td>{% trans "The employee (name, date, signature)" %}</td><td>{% trans "The employer (name, date, signature)" %}</td></tr>
+    </table>
+</body>
+</html>

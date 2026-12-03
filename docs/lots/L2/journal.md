@@ -1,0 +1,96 @@
+# Journal du lot L2
+
+### 3 décembre 2026 — Claude Code — fiches de poste (jed_fiches_poste)
+
+Fait : application `jed_fiches_poste` (modèles `FichePoste` et `RattachementPoste`, migration initiale, écrans, onglet de la fiche employé, bloc sur la page du poste, création d'offre non publiée, export PDF, import du document, libellés français) ; `jed_config/` (réglages, dépendances) ; plan `docs/lots/L2/plan-fiches-de-poste.md` ; procédure `docs/procedures/reglages-jed.md` ; document source dans `data/referentiels/fiches-de-poste-horilla.md`. Aucun fichier du cœur de Horilla modifié.
+
+Vérifié : `manage.py test jed_fiches_poste --settings=jed_config.settings_tests` : 79 tests (67 avant la relecture), tous verts, sur SQLite en mémoire. `manage.py check` et `makemigrations --check` sans remarque avec `jed_config.settings`. Lecture du document réel : 28 fiches, 31 rattachements, tous retrouvés dans la base en service (lecture seule).
+
+Reste :
+- tests sous PostgreSQL : non lancés, le rôle de l'application ne peut pas créer la base de test (voir la procédure) ;
+- `migrate`, essai à blanc et import réel sur la base en service : non faits, ils attendent l'accord du chef de projet ;
+- mise en service de `DJANGO_SETTINGS_MODULE` dans les unités systemd ;
+- écrans non contrôlés à l'œil dans un navigateur : seuls les tests les ont rendus ;
+- recette RH des 28 fiches.
+
+Questions (chef de projet) :
+1. Un agent voit-il la fiche de son poste tant qu'elle est en brouillon ? Retenu : non.
+2. Le groupe « RH » doit-il recevoir le droit de créer des offres (`recruitment.add_recruitment`) ? Aujourd'hui « Créer une offre » exige ce droit de Horilla en plus.
+3. Après l'import, les rubriques « profil » (27 fiches sur 28) et « conditions » (18) sont vides : les fiches d'origine n'ont pas ces intertitres. À compléter par les RH à la recette.
+
+Pour : jed-relecteur (relecture), puis le chef de projet.
+
+### 3 décembre 2026 — jed-relecteur, puis Claude Code — relecture de jed_fiches_poste
+
+Fait : relecture indépendante de la branche. Corrigés : numéro de version après une révision abandonnée (bloquant) ; liste des agents limitée à l'équipe du responsable ; texte intégral retiré du formulaire ; fiche validée ou archivée figée au niveau du modèle ; formulaire en une transaction, nouvel essai sur la référence, erreurs d'intégrité rendues en message ; bascules de postes tracées dans l'historique ; prénom retiré du document source ; nettoyage strict du HTML avant le PDF ; intertitre terminé par un deux-points ; libellé du rapport pour une fiche archivée ; douze tests ajoutés.
+
+Vérifié : 79 tests verts sur SQLite après corrections.
+
+Reste, de la relecture :
+- tests sous PostgreSQL (bloquant pour la fusion, décision du chef de projet) ;
+- pas de test qui rende la page du poste avec son bloc ;
+- points mineurs non traités : tri FP-100 avant FP-11, libellé des fiches dans « Fiche supérieure », double clic sur « Créer une offre », nombre de requêtes de la liste et du menu, noms techniques des champs dans l'historique, tableau « Organisation du dépôt » de CLAUDE.md à compléter (jed_config, jed_fiches_poste).
+
+Questions (chef de projet), en plus des trois ci-dessus :
+4. Rejouer l'import écrase les brouillons, y compris ce que les RH ont complété à la main et les postes rattachés à la main. Faut-il protéger les brouillons modifiés ?
+5. Le bloc de la page du poste montre la référence et le statut d'une fiche en brouillon à qui voit le poste. Acceptable ?
+6. Un responsable ne voit que ses subordonnés directs. Faut-il descendre aux niveaux inférieurs ?
+7. L'agent peut-il télécharger la version signée de sa fiche ? Aujourd'hui non.
+8. « Dupliquer » recopie le texte intégral et la fiche supérieure. Voulu ?
+
+Pour : le chef de projet.
+
+### 3 décembre 2026 — Claude Code — décisions du chef de projet sur jed_fiches_poste
+
+Décisions reçues et appliquées, chacune avec son test :
+1. Un agent ne voit pas de brouillon ; pendant une révision il voit la dernière version validée.
+2. « Créer une offre » exige le droit de valider les fiches et le droit Horilla de créer une offre. Ce droit Horilla n'est donné à aucun des deux groupes : le chef de projet l'attribue aux personnes.
+3. Import : un brouillon modifié dans Horilla n'est pas écrasé et il est signalé ; un rattachement n'est jamais supprimé ; `--forcer FP-xx` écrase fiche par fiche (jamais une fiche validée ou archivée). La fiche garde l'empreinte du texte écrit par l'import (`empreinte_import`).
+4. Sur la page du poste, la référence et le statut d'un brouillon ne sont montrés qu'aux RH ; les autres voient la dernière version validée ou « aucune fiche validée ».
+5. Un responsable voit, en lecture seule, les fiches et les agents de tous les niveaux en dessous de lui.
+6. L'agent télécharge le PDF de la version validée de sa fiche et le fichier officiel joint. La fiche signée individuellement est hors de ce lot.
+7. « Dupliquer » recopie les rubriques et le texte intégral, avec une nouvelle référence et l'intitulé « Copie de … » ; ni fiche supérieure, ni postes, ni statut, version, validation, ni fichier joint.
+
+Vérifié : 93 tests verts sur SQLite ; `check` et `makemigrations --check` sans remarque pour l'application.
+
+À confirmer : « Dupliquer » recopie aussi la catégorie, les horaires et le supérieur indiqué par la fiche (texte libre), que la décision 7 ne cite pas.
+
+Reste : inchangé (tests sous PostgreSQL, `migrate`, import, mise en service, contrôle des écrans dans un navigateur, recette RH). Cette série de changements n'a pas été relue par jed-relecteur.
+
+Pour : jed-relecteur, puis le chef de projet.
+
+### 3 décembre 2026 — jed-relecteur, puis Claude Code — relecture des décisions et tests sous PostgreSQL
+
+Fait : relecture indépendante du commit 12a3982d6 par jed-relecteur : les sept décisions sont appliquées, aucun nouveau point bloquant. Base de test PostgreSQL créée par le chef de projet (`test_horilla_db`). Corrigés après la relecture : les tests n'écrivent plus dans le dossier `media/` servi par l'application (`MEDIA_ROOT` temporaire pendant les tests, dans `jed_config/settings.py`) ; trois tests d'import ajoutés (`--forcer` sur une fiche archivée, brouillon créé à la main avec une référence du document, rattachement manuel conservé quand l'import réécrit la fiche).
+
+Vérifié : `manage.py test jed_fiches_poste --settings=jed_config.settings --keepdb` : 96 tests verts sous PostgreSQL (93 avant les trois ajouts, verts aussi). Les 96 tests n'ont pas été rejoués sur SQLite après les ajouts. `showmigrations` : la migration `0001_initial` n'est pas appliquée sur la base en service.
+
+Reste :
+- `migrate`, essai à blanc et import réel, mise en service de `DJANGO_SETTINGS_MODULE`, contrôle des écrans dans un navigateur (dont ce que l'éditeur de texte renvoie au formulaire : il peut changer l'empreinte d'import), recette RH ;
+- `makemigrations --check` sur toutes les applications signale une migration en attente dans le cœur (`horilla_documents/0004`), étrangère à cette branche : à traiter à part, décision du chef de projet ;
+- points mineurs non traités : coût de la descente hiérarchique (recalculée par fiche), intitulé « Copie de … » tronqué à 100 caractères, fichier joint absent du disque, et ceux de la relecture précédente ;
+- à écrire dans la procédure d'import : un brouillon protégé ne reçoit pas les postes nouveaux du document.
+
+Questions (chef de projet) :
+1. Un responsable intermédiaire désactivé coupe aujourd'hui la vue du responsable au-dessus sur ses agents. Faut-il traverser les intermédiaires inactifs ?
+2. Un poste détaché à la main d'un brouillon dont le texte n'a pas changé est rattaché de nouveau par l'import suivant, sans signalement. Faut-il l'empêcher ?
+3. Une fiche validée peut avoir pour fiche supérieure un brouillon, dont l'agent lit alors l'intitulé (onglet, détail, PDF). Faut-il masquer cet intitulé, ou refuser la validation tant que la fiche supérieure n'est pas validée ?
+4. Les responsables téléchargent aussi le fichier joint, la décision 6 ne citant que l'agent. Voulu ? Le champ est libellé « Fichier d'origine », le lien « fichier officiel » : quel libellé retenir ?
+5. « Dupliquer » recopie aussi la société, la catégorie, les horaires et le supérieur en texte libre. Voulu ?
+
+Pour : le chef de projet.
+
+### 3 décembre 2026 — Claude Code — migrate et import des fiches de poste sur la base en service
+
+Fait, avec l'accord du chef de projet : `migrate --settings=jed_config.settings` (`jed_fiches_poste.0001_initial`, seule migration en attente ; groupes « RH » et « Responsable RH » créés) ; essai à blanc de l'import, puis import réel de `data/referentiels/fiches-de-poste-horilla.md`.
+
+Vérifié : essai à blanc et import réel sans erreur, mêmes chiffres. Dans la base : 28 fiches, toutes en brouillon et en version 1 ; 31 rattachements, tous en vigueur. Une anomalie : intitulé court à renseigner sur FP-25.
+
+Reste :
+- services non redémarrés et `DJANGO_SETTINGS_MODULE` non posé dans systemd : le site en service ne montre pas encore les fiches ;
+- contrôle des écrans dans un navigateur, recette RH ;
+- rubriques vides à compléter par les RH : « profil » (27 fiches), « conditions » (18), « tâches » (FP-21, FP-22, FP-25), « compétences » (FP-02, FP-25) ;
+- 41 postes de Horilla sans fiche : à confirmer avec les RH ;
+- les cinq questions de l'entrée précédente, toujours ouvertes.
+
+Pour : le chef de projet (mise en service), puis les RH (recette).

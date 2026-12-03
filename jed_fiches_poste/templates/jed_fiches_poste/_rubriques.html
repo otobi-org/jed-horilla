@@ -1,0 +1,24 @@
+{% load i18n basefilters %}
+<div class="jed-fp-entete" style="margin-bottom:1rem">
+    <h3 style="margin:0">{{ fiche.reference }} — {{ fiche.intitule }}</h3>
+    <p style="margin:.25rem 0;color:#555">
+        {% trans "Status" %} : <strong>{{ fiche.get_statut_display }}</strong>
+        · {% trans "Version" %} {{ fiche.version }}
+        {% if fiche.date_validation %}· {% trans "Validated on" %} {{ fiche.date_validation|date:"d/m/Y" }}{% endif %}
+    </p>
+    <table style="width:100%;border-collapse:collapse">
+        <tr>
+            <td style="padding:.25rem .5rem .25rem 0;width:33%"><strong>{% trans "Category" %}</strong><br>{{ fiche.categorie|default:"—" }}</td>
+            <td style="padding:.25rem .5rem;width:33%"><strong>{% trans "Working hours" %}</strong><br>{{ fiche.horaires|default:"—" }}</td>
+            <td style="padding:.25rem 0 .25rem .5rem"><strong>{% trans "Superior" %}</strong><br>
+                {% if fiche.fiche_superieure %}{{ fiche.fiche_superieure.intitule }}{% else %}{{ fiche.rattachement_texte|default:"—" }}{% endif %}
+            </td>
+        </tr>
+    </table>
+</div>
+{% for titre, contenu in rubriques %}
+    <div class="jed-fp-rubrique" style="margin-bottom:1rem">
+        <h4 style="margin:0 0 .25rem 0">{{ titre }}</h4>
+        {% if contenu %}<div>{{ contenu|sanitize_html }}</div>{% else %}<p style="color:#888">{% trans "Not filled in." %}</p>{% endif %}
+    </div>
+{% endfor %}

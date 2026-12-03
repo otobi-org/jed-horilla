@@ -1,0 +1,34 @@
+{% extends "index.html" %}
+{% load i18n %}
+{% block content %}
+<div class="oh-wrapper" style="padding:1.5rem;max-width:60rem">
+    <h2>{{ titre }}{% if fiche %} — {{ fiche.reference }} ({% trans "Version" %} {{ fiche.version }}){% endif %}</h2>
+    <form method="post" enctype="multipart/form-data" class="oh-card" style="padding:1.25rem">
+        {% csrf_token %}
+        {% if formulaire.non_field_errors %}<div style="color:#b00020;margin-bottom:1rem">{{ formulaire.non_field_errors }}</div>{% endif %}
+        {% for champ in formulaire %}
+            <div style="margin-bottom:1rem">
+                <label class="oh-label" for="{{ champ.id_for_label }}">{{ champ.label }}{% if champ.field.required %} *{% endif %}</label>
+                {{ champ }}
+                {% if champ.help_text %}<small style="color:#666;display:block">{{ champ.help_text }}</small>{% endif %}
+                {% if champ.errors %}<div style="color:#b00020">{{ champ.errors }}</div>{% endif %}
+            </div>
+        {% endfor %}
+        <div style="display:flex;gap:.5rem;justify-content:flex-end">
+            <a class="oh-btn oh-btn--light" href="{% if fiche %}{{ fiche.get_absolute_url }}{% else %}{% url 'jed-fiches-poste-liste' %}{% endif %}">{% trans "Cancel" %}</a>
+            <button class="oh-btn oh-btn--secondary" type="submit">{% trans "Save" %}</button>
+        </div>
+    </form>
+</div>
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
+        if (window.jQuery && jQuery.fn.summernote) {
+            jQuery("[data-summernote]").each(function () {
+                if (!jQuery(this).next(".note-editor").length) {
+                    jQuery(this).summernote({ height: 180 });
+                }
+            });
+        }
+    });
+</script>
+{% endblock %}
