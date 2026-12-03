@@ -79,6 +79,20 @@ class EntreeReglagesTests(TestCase):
         self.assertEqual(reponse.status_code, 200)
         self.assertEqual(reponse.headers["HX-Redirect"], reverse("jed-fiches-poste-liste"))
 
+    def test_une_vraie_navigation_est_redirigee_meme_avec_l_en_tete_htmx(self):
+        # Certains navigateurs renvoient HX-Request sur une visite directe :
+        # une réponse vide y donnerait une page blanche.
+        self.client.force_login(self.rh)
+        reponse = self.client.get(
+            reverse("jed-fiches-poste-reglages"), headers={"HX-Request": "true", "Sec-Fetch-Mode": "navigate"}
+        )
+        self.assertRedirects(reponse, reverse("jed-fiches-poste-liste"), fetch_redirect_response=False)
+
+    def test_la_reponse_du_relais_n_est_pas_mise_en_cache(self):
+        self.client.force_login(self.rh)
+        reponse = self.client.get(reverse("jed-fiches-poste-reglages"), headers={"HX-Request": "true"})
+        self.assertIn("no-store", reponse.headers["Cache-Control"])
+
     def test_l_adresse_ouverte_directement_mene_a_la_liste(self):
         self.client.force_login(self.rh)
         self.assertRedirects(
