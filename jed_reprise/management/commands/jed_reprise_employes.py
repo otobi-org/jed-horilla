@@ -26,7 +26,35 @@ from jed_reprise.lecture import (
     controler_employes,
     controler_roles,
     lire_section,
+    nom_complet,
 )
+
+
+def contrats_existants():
+    """Identifiants des contrats de paie présents avant l'import."""
+    if not apps.is_installed("payroll"):
+        return set()
+    from payroll.models.models import Contract
+
+    return set(Contract.objects.entire().values_list("pk", flat=True))
+
+
+def supprimer_contrats_crees(badges, contrats_avant):
+    """
+    Supprime les contrats des employés du fichier qui n'existaient pas avant
+    l'import. Rend le nombre de contrats supprimés.
+    """
+    if not apps.is_installed("payroll"):
+        return 0
+    from payroll.models.models import Contract
+
+    _, detail = (
+        Contract.objects.entire()
+        .filter(employee_id__badge_id__in=badges)
+        .exclude(pk__in=contrats_avant)
+        .delete()
+    )
+    return detail.get(Contract._meta.label, 0)
 
 
 class Command(BaseCommand):
@@ -104,12 +132,7 @@ class Command(BaseCommand):
                 self.stderr.write(f"  {nombre} × {motif}")
             raise CommandError("Import annulé : rien n'a été gardé en base.")
 
-        contrats = None
-        if apps.is_installed("payroll"):
-            from payroll.models.models import Contract
-
-            contrats = Contract.objects.entire()
-            contrats_avant = set(contrats.values_list("pk", flat=True))
+        contrats_avant = contrats_existants()
 
         horilla.bulk_create_user_import(acceptes)
         crees = horilla.bulk_create_employee_import(acceptes)
@@ -127,13 +150,7 @@ class Command(BaseCommand):
         # Horilla crée un contrat par employé importé, daté du jour quand la
         # date d'entrée est vide. Les salaires ne sont pas repris ici : ces
         # contrats sont supprimés, ceux qui existaient avant sont gardés.
-        contrats_supprimes = 0
-        if contrats is not None:
-            contrats_supprimes, _ = (
-                contrats.filter(employee_id__badge_id__in=badges)
-                .exclude(pk__in=contrats_avant)
-                .delete()
-            )
+        contrats_supprimes = supprimer_contrats_crees(badges, contrats_avant)
 
         en_clair = 0
         for employe in Employee.objects.filter(badge_id__in=badges).select_related(
@@ -165,6 +182,20 @@ class Command(BaseCommand):
             )
             postes_crees += cree
 
+        # Horilla retrouve le responsable par « prénom nom » dans toute la base :
+        # on vérifie que c'est bien l'agent du fichier, pas un homonyme.
+        badge_par_nom = {nom_complet(l): l["Badge ID"] for l in employes}
+        responsable_en_base = dict(
+            fiches.values_list("employee_id__badge_id", "reporting_manager_id__badge_id")
+        )
+        responsables_differents = sum(
+            1
+            for l in employes
+            if l["Reporting Manager"]
+            and responsable_en_base.get(l["Badge ID"])
+            != badge_par_nom.get(l["Reporting Manager"])
+        )
+
         return {
             "lignes": len(employes),
             "refusees": len(refuses),
@@ -179,7 +210,9 @@ class Command(BaseCommand):
             ),
             "avec_responsable": fiches.filter(reporting_manager_id__isnull=False).count(),
             "responsables_attendus": sum(1 for l in employes if l["Reporting Manager"]),
+            "responsables_differents": responsables_differents,
             "sans_poste": fiches.filter(job_position_id__isnull=True).count(),
+            "sans_poste_attendus": sum(1 for l in employes if not l["Job Position"]),
             "avec_role": fiches.filter(job_role_id__isnull=False).count(),
             "roles_attendus": sum(1 for l in employes if l["Job Role"]),
             "dates_videes": dates_videes,
@@ -197,7 +230,9 @@ class Command(BaseCommand):
         for libelle, obtenu, attendu in (
             ("employés du fichier présents en base", r["employes_du_fichier"], r["lignes"]),
             ("employés avec un responsable", r["avec_responsable"], r["responsables_attendus"]),
+            ("responsables différents de ceux du fichier", r["responsables_differents"], 0),
             ("employés avec un rôle", r["avec_role"], r["roles_attendus"]),
+            ("employés sans poste", r["sans_poste"], r["sans_poste_attendus"]),
             ("mots de passe en clair", r["mots_de_passe_en_clair"], 0),
         ):
             if obtenu != attendu:
@@ -230,7 +265,13 @@ class Command(BaseCommand):
             f"Employés avec un rôle : {r['avec_role']} "
             f"(attendu d'après le fichier : {r['roles_attendus']})"
         )
-        ecrire(f"Employés sans poste : {r['sans_poste']}")
+        ecrire(
+            f"Responsables différents de ceux du fichier : {r['responsables_differents']}"
+        )
+        ecrire(
+            f"Employés sans poste : {r['sans_poste']} "
+            f"(attendu d'après le fichier : {r['sans_poste_attendus']})"
+        )
         ecrire(f"Dates d'entrée remises à vide : {r['dates_videes']}")
         ecrire(f"Contrats créés par Horilla puis supprimés : {r['contrats_supprimes']}")
         ecrire(f"Mots de passe en clair : {r['mots_de_passe_en_clair']}")

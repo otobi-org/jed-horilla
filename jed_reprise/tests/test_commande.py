@@ -103,6 +103,62 @@ class CommandeRepriseTests(TestCase):
         self.lancer()
         self.assertEqual(Contract.objects.count(), 1)
 
+    def test_ne_supprime_que_les_contrats_crees_par_l_import(self):
+        from jed_reprise.management.commands.jed_reprise_employes import (
+            supprimer_contrats_crees,
+        )
+
+        self.lancer()
+        employe = Employee.objects.get(badge_id="T-P-001")
+        avant = Contract.objects.create(
+            contract_name="Contrat fictif d'avant", employee_id=employe,
+            contract_start_date="2020-01-01", wage=1, contract_status="active",
+        )
+        Contract.objects.create(
+            contract_name="Contrat fictif créé par l'import", employee_id=employe,
+            contract_start_date="2021-01-01", wage=0,
+        )
+        self.assertEqual(supprimer_contrats_crees(["T-P-001"], {avant.pk}), 1)
+        self.assertEqual(list(Contract.objects.values_list("pk", flat=True)), [avant.pk])
+
+    def test_responsable_rattache_a_un_homonyme_annule_l_import(self):
+        # Horilla cherche le responsable par « prénom nom » dans toute la base.
+        from employee.methods import methods as horilla
+
+        homonyme = Employee.objects.create(
+            badge_id="T-X-001", employee_first_name="Alpha", employee_last_name="TEST",
+            email="homonyme@exemple.test", phone="+221000000001",
+        )
+        recherche = horilla.optimize_reporting_manager_lookup
+
+        def recherche_qui_prend_l_homonyme():
+            return {**recherche(), "Alpha TEST": homonyme}
+
+        with mock.patch(
+            "employee.methods.methods.optimize_reporting_manager_lookup",
+            recherche_qui_prend_l_homonyme,
+        ):
+            with self.assertRaises(CommandError):
+                self.lancer()
+        self.assertEqual(list(Employee.objects.values_list("badge_id", flat=True)), ["T-X-001"])
+
+    def test_ecart_sur_les_employes_sans_poste(self):
+        from jed_reprise.management.commands.jed_reprise_employes import Command
+
+        rapport = {
+            "lignes": 5, "employes_du_fichier": 5,
+            "avec_responsable": 3, "responsables_attendus": 3,
+            "responsables_differents": 0,
+            "avec_role": 2, "roles_attendus": 2,
+            "sans_poste": 1, "sans_poste_attendus": 1,
+            "mots_de_passe_en_clair": 0,
+        }
+        self.assertEqual(Command()._ecarts(rapport), [])
+        ecarts = Command()._ecarts({**rapport, "sans_poste": 4})
+        self.assertEqual(ecarts, ["employés sans poste : 4, attendu 1"])
+        ecarts = Command()._ecarts({**rapport, "responsables_differents": 2})
+        self.assertEqual(ecarts, ["responsables différents de ceux du fichier : 2, attendu 0"])
+
     def test_ecart_avec_l_attendu_annule_l_import(self):
         with mock.patch("employee.methods.methods.bulk_create_job_role_import"):
             with self.assertRaises(CommandError):
