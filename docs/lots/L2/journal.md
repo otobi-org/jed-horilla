@@ -94,3 +94,18 @@ Reste :
 - les cinq questions de l'entrée précédente, toujours ouvertes.
 
 Pour : le chef de projet (mise en service), puis les RH (recette).
+
+### 3 décembre 2026 — Claude Code — fusion dans jedhr-20 et mise en service de jed_fiches_poste
+
+Fait, à la demande du chef de projet : relecture du commit aa4677e3b par jed-relecteur (non bloquante) ; garde des tests de `jed_config/settings.py` resserrée sur la sous-commande `test` ; fusion de `lot-L2/fiches-de-poste` dans `jedhr-20` (3e67e4720) ; `DJANGO_SETTINGS_MODULE=jed_config.settings` posé dans `.env` (la procédure prévoyait un complément d'unité systemd, que `EnvironmentFile` aurait écrasé : procédure corrigée) ; `migrate` (rien à appliquer), `compilemessages`, `collectstatic`, redémarrage de `horilla-web` et `horilla-scheduler`.
+
+Vérifié : 96 tests verts sous PostgreSQL avant la fusion ; `check` sans remarque ; les deux services actifs avec `jed_config.settings` ; page de connexion en 200 ; `/fiches-poste/` renvoie un anonyme vers la connexion.
+
+Reste :
+- aucun écran contrôlé à l'œil avec un compte connecté ; personne n'est encore dans les groupes « RH » et « Responsable RH » ;
+- `jedhr-20` n'est pas poussée sur `origin` ;
+- remarques de la relecture non traitées : pas de test de l'isolation de `MEDIA_ROOT`, dossier temporaire laissé si un test est tué, cas `--forcer` avec poste manuel sur une fiche à postes du document ;
+- recette RH, rubriques vides, intitulé court de FP-25, 41 postes sans fiche, cinq questions ouvertes (entrées précédentes) ;
+- migration en attente dans le cœur (`horilla_documents`), décision du chef de projet.
+
+Pour : le chef de projet, puis les RH (recette).
