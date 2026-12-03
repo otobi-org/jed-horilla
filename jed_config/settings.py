@@ -32,7 +32,7 @@ SIDEBARS += [app for app in ["jed_fiches_poste"] if app not in SIDEBARS]
 # dossier media/ de ce répertoire est celui que sert l'application.
 import sys  # noqa: E402
 
-if "test" in sys.argv:
+if sys.argv[1:2] == ["test"]:  # la sous-commande, pas un argument qui vaudrait « test »
     import atexit
     import shutil
     import tempfile

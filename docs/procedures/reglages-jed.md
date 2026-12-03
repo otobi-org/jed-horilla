@@ -2,7 +2,7 @@
 
 Les applications JED sont ajoutées à Horilla par `jed_config/settings.py`, sans modifier le cœur. Horilla utilise ce module dès que la variable d'environnement `DJANGO_SETTINGS_MODULE` vaut `jed_config.settings` : `manage.py`, `horilla/wsgi.py` et `horilla/asgi.py` ne posent `horilla.settings` que par défaut.
 
-État au 3 décembre 2026 : la procédure est écrite, elle n'est pas encore appliquée sur le serveur. Tant qu'elle ne l'est pas, le site en service ignore les applications JED.
+État au 3 décembre 2026 : procédure appliquée sur le serveur (variable posée dans `.env`).
 
 ## Sur le poste de développement
 
@@ -35,16 +35,13 @@ sudo -u postgres createdb -O <role> test_<base>
 
 À faire par le chef de projet ou l'agent jed-devops, après fusion dans `jedhr-20`.
 
-1. Ajouter la variable aux deux services, sans toucher aux unités existantes :
-
-   ```bash
-   sudo systemctl edit horilla-web        # puis horilla-scheduler
-   ```
+1. Changer la variable dans `.env`, que les deux services lisent par `EnvironmentFile` :
 
    ```ini
-   [Service]
-   Environment=DJANGO_SETTINGS_MODULE=jed_config.settings
+   DJANGO_SETTINGS_MODULE=jed_config.settings
    ```
+
+   Un complément d'unité (`systemctl edit` avec `Environment=`) ne suffit pas : systemd applique `EnvironmentFile` après `Environment=`, et la valeur de `.env` l'emporterait.
 
 2. Installer les dépendances : `./venv/bin/pip install -r jed_config/requirements.txt`.
 3. Appliquer, avec la variable posée dans le terminal :
