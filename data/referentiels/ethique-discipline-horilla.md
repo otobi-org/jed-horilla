@@ -34,7 +34,7 @@ Pièces jointes à charger : la charte d'éthique (PDF signé) sur P1 ; la fiche
 
 ### Titres courts pour Horilla
 
-Ajout de Claude Code, 3 décembre 2026, à valider. Le titre d'une politique est limité à 50 caractères dans Horilla. Trois titres dépassent : l'import utilise le titre court ci-dessous.
+Ajout de Claude Code, validé par le chef de projet le 3 décembre 2026. Le titre d'une politique est limité à 50 caractères dans Horilla. Trois titres dépassent : l'import utilise le titre court ci-dessous.
 
 | Politique | Titre court |
 | --- | --- |

@@ -17,7 +17,7 @@ class ElementImporte(models.Model):
     POLITIQUE, TYPE, QUESTION = "politique", "type", "question"
     GENRES = [(POLITIQUE, "Politique"), (TYPE, "Type d'action disciplinaire"), (QUESTION, "Question de la FAQ")]
 
-    code = models.CharField(max_length=20, unique=True)
+    code = models.CharField(max_length=60, unique=True)
     genre = models.CharField(max_length=20, choices=GENRES)
     objet_id = models.PositiveBigIntegerField()
     empreinte = models.CharField(max_length=64)

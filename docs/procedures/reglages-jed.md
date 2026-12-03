@@ -89,4 +89,4 @@ L'essai à blanc n'écrit rien. L'import réel se fait après accord du chef de 
 ./venv/bin/python manage.py jed_politiques_import --source data/referentiels/ethique-discipline-horilla.md
 ```
 
-Tant que le document n'est pas validé, les politiques sont chargées sans « visible par tous » et la FAQ n'est pas chargée. Après validation par le Directeur exécutif et le responsable RH, ajouter `--publier`. Les pièces jointes se chargent à la main dans Horilla. Les règles sont dans `docs/lots/L2/plan-politiques-discipline.md`.
+Tant que le document n'est pas validé, les politiques sont chargées sans « visible par tous » et la FAQ n'est pas chargée. Après validation par le Directeur exécutif et le responsable RH, ajouter `--publier`. Les pièces jointes se chargent à la main dans Horilla, **après** validation : une pièce jointe se lit par tout utilisateur connecté, que la politique soit publiée ou non. L'API de Horilla montre aussi le texte des politiques non publiées à tout utilisateur connecté. Les règles et les limites sont dans `docs/lots/L2/plan-politiques-discipline.md`.

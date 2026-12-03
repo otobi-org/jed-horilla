@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass, field
 
 import markdown
+from django.utils.text import slugify
 
 from jed_fiches_poste.contenu import nettoyer_html
 
@@ -24,6 +25,8 @@ RE_POLITIQUE = re.compile(r"^### (P\d+) \| (.+?)\s*$", re.MULTILINE)
 RE_TITRE_COURT = re.compile(r"^\|\s*(P\d+)\s*\|\s*(P\d+ \\\| .+?)\s*\|\s*$", re.MULTILINE)
 RE_PROPOSITION = re.compile(r"\s*(?:;\s*)?\*\*\[(?:Proposition|ou Claude Code)[^\]]*\]\*\*")
 RE_A_TRANCHER = re.compile(r"^>\s*\*\*À trancher\*\*")
+# Filet : un marqueur écrit autrement (sans gras, autre formule) ne doit pas passer en silence.
+RE_MARQUEUR_RESTANT = re.compile(r"\[\s*(?:Proposition|ou Claude Code)|à valider|À valider|À trancher|à décider")
 RE_PIECES = re.compile(r"^Pièces? jointes? :\s*(.+?)\s*$")
 RE_QUESTION = re.compile(r"^(\d+)\. \*\*(.+?)\*\*\s*(.*)$")
 RE_CATEGORIE = re.compile(r"^\*\*Catégorie : (.+?)\*\*\s*$", re.MULTILINE)
@@ -102,11 +105,17 @@ def _lire_politiques(section, titres_courts, document):
                     f"{code} : le titre dépasse {LONGUEUR_TITRE} caractères et le document "
                     "ne donne pas de titre court valable."
                 )
-        lignes, pieces = [], ""
+        lignes, pieces, dans_note = [], "", False
         for ligne in section[repere.end() : fin].splitlines():
             if RE_A_TRANCHER.match(ligne):
-                document.ecartes.append(f"{code} : point à trancher, non chargé")
+                document.ecartes.append(
+                    f"{code} : note « À trancher » non chargée (le texte chargé garde la règle qu'elle met en cause)"
+                )
+                dans_note = True
                 continue
+            if dans_note and ligne.startswith(">"):
+                continue  # suite de la même note
+            dans_note = False
             jointes = RE_PIECES.match(ligne)
             if jointes:
                 pieces = jointes.group(1)
@@ -128,7 +137,9 @@ def _lire_types(section, document):
             break  # fin du tableau des types : la suite de la section est la grille indicative
         document.types.append(
             TypeLu(
-                code=f"S{len(document.types) + 1}",
+                # Le code vient de l'intitulé, pas du rang : une ligne insérée dans le
+                # tableau ne doit pas faire renommer un type déjà utilisé par des sanctions.
+                code="S-" + slugify(cellules[0]).upper(),
                 intitule=cellules[0],
                 type_horilla=TYPES_HORILLA[cellules[1].lower()],
                 blocage=cellules[3].lower().startswith("oui"),
@@ -160,6 +171,21 @@ def _lire_faq(section, document):
         document.questions.append(QuestionLue(code, question, epuree))
 
 
+def _refuser_les_marqueurs_restants(document):
+    textes = (
+        [(lue.code, f"{lue.titre} {lue.html}") for lue in document.politiques]
+        + [(lu.code, lu.intitule) for lu in document.types]
+        + [(lue.code, f"{lue.question} {lue.reponse}") for lue in document.questions]
+    )
+    restants = [code for code, texte in textes if RE_MARQUEUR_RESTANT.search(texte)]
+    if restants:
+        raise DocumentIncoherent(
+            "Un passage « à valider » ou « à trancher » resterait dans le texte chargé : "
+            + ", ".join(restants)
+            + ". Le marquer comme les autres (**[Proposition …]**) ou le retirer."
+        )
+
+
 def lire_document(texte):
     sections = _sections(texte)
     for numero in (2, 3, 4):
@@ -172,6 +198,9 @@ def lire_document(texte):
     _lire_politiques(sections[2], titres_courts, document)
     _lire_types(sections[3], document)
     _lire_faq(sections[4], document)
+    _refuser_les_marqueurs_restants(document)
+    if len(document.codes()) != len(document.politiques) + len(document.types) + len(document.questions):
+        raise DocumentIncoherent("Deux éléments du document ont le même code.")
     if not document.politiques or not document.types:
         raise DocumentIncoherent("Aucune politique ou aucun type d'action lu.")
     if document.questions and not document.categorie_faq:

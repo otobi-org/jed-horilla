@@ -6,10 +6,15 @@ Import du document « Éthique et discipline » dans Horilla.
     python manage.py jed_politiques_import --source ... --publier
 
 Sans « --publier », le document est un projet : les politiques sont chargées
-sans « visible par tous » (seuls les titulaires du droit de voir les politiques
-les lisent), les types d'actions disciplinaires sont créés, et la FAQ, qui n'a
-pas de brouillon dans Horilla, n'est pas chargée. « --publier » rend les
-politiques visibles de tous et charge la FAQ. L'import ne dépublie jamais.
+sans « visible par tous » (dans les écrans de Horilla, seuls les titulaires du
+droit de voir les politiques les lisent), les types d'actions disciplinaires sont créés, et la FAQ, qui n'a
+pas de brouillon dans Horilla, n'est pas chargée. « --publier » rend visibles
+de tous les politiques restées telles que l'import les a écrites, et charge la
+FAQ. Une politique modifiée ou ciblée dans Horilla n'est pas publiée par
+l'import. L'import ne dépublie jamais.
+
+Limite du cœur de Horilla : son API (/api/v1/employee/policies/) renvoie toutes
+les politiques, publiées ou non, à tout utilisateur connecté.
 
 Rejouable : chaque élément est retrouvé par sa trace (ElementImporte).
 - Un élément resté tel que l'import l'a écrit est mis à jour.
@@ -56,7 +61,7 @@ class Command(BaseCommand):
             action="append",
             default=[],
             metavar="CODE",
-            help="Écrase ou recrée cet élément (P4, S5, FAQ-03…) même modifié ou supprimé dans Horilla. Répétable.",
+            help="Écrase ou recrée cet élément (P4, S-LICENCIEMENT, FAQ-03…) même modifié ou supprimé dans Horilla. Répétable.",
         )
 
     def handle(self, *args, **options):
@@ -131,6 +136,8 @@ class Command(BaseCommand):
             if existants.exists():
                 compteurs["ignorees"] += 1
                 self.messages.append(f"{nom} existant{accord}, non modifié{accord} : {champs[cle]}")
+                if force:
+                    self.messages.append(f"--forcer n'agit pas sur une ligne créée à la main : {code}")
                 return None
         elif objet is None:
             if not force:
@@ -170,12 +177,21 @@ class Command(BaseCommand):
         return empreinte(*(getattr(objet, champ) for champ in champs))
 
     def _publier(self, document):
-        traces = ElementImporte.objects.filter(genre=ElementImporte.POLITIQUE)
-        self.publiees = (
-            tout(Policy)
-            .filter(pk__in=traces.values("objet_id"), is_visible_to_all=False)
-            .update(is_visible_to_all=True)
-        )
+        self.publiees = 0
+        for trace in ElementImporte.objects.filter(genre=ElementImporte.POLITIQUE):
+            politique = tout(Policy).filter(pk=trace.objet_id).first()
+            if politique is None or politique.is_visible_to_all:
+                continue
+            # Le document validé est celui que l'import a écrit : un texte revu ou un
+            # ciblage posé par les RH dans Horilla restent leur décision.
+            if empreinte(politique.title, politique.body) != trace.empreinte:
+                self.messages.append(f"Politique modifiée dans Horilla, non publiée : {trace.code}")
+            elif politique.employees.exists() or politique.department.exists() or politique.job_position.exists():
+                self.messages.append(f"Politique ciblée dans Horilla, non publiée : {trace.code}")
+            else:
+                politique.is_visible_to_all = True
+                politique.save()
+                self.publiees += 1
         if not document.questions:
             return
         categorie = tout(FAQCategory).filter(title=document.categorie_faq, company_id=self.societe).first()
@@ -210,6 +226,11 @@ class Command(BaseCommand):
             ecrire(f"{pluriel} ignoré{accord}s (existant{accord}s ou supprimé{accord}s) : {compteurs['ignorees']}")
         if publier:
             ecrire(f"Politiques rendues visibles de tous : {self.publiees}")
+            if document.ecartes:
+                ecrire(
+                    "Attention : le document contient encore des passages à valider ou à trancher, "
+                    "laissés de côté (liste ci-dessous)."
+                )
         else:
             ecrire("Politiques : chargées sans « visible par tous » (projet à valider).")
             ecrire(

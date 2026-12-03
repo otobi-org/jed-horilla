@@ -12,7 +12,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase
 
-from base.models import Company
+from base.models import Company, Department
 from employee.models import Actiontype, Policy
 from helpdesk.models import FAQ, FAQCategory
 from jed_politiques import contenu
@@ -93,6 +93,32 @@ class LectureTests(TestCase):
                 ("Mise à pied de 1 à 3 jours", "suspension", False),
                 ("Mise à pied de 4 à 8 jours", "suspension", False),
                 ("Licenciement", "dismissal", True),
+            ],
+        )
+
+    def test_un_marqueur_sous_une_autre_forme_fait_refuser_le_document(self):
+        texte = SOURCE.read_text(encoding="utf-8")
+        for ajout in ("[Proposition à valider] Règle nouvelle.", "Règle nouvelle [à valider].", "À trancher : le délai."):
+            with self.assertRaises(contenu.DocumentIncoherent, msg=ajout):
+                contenu.lire_document(texte.replace("[Charte XV]\n", f"[Charte XV]\n\n{ajout}\n", 1))
+
+    def test_une_note_a_trancher_sur_plusieurs_lignes_est_retiree_en_entier(self):
+        texte = SOURCE.read_text(encoding="utf-8").replace(
+            "le modèle de lettre parle d'un certificat médical à remettre sous 48 heures (section 5).",
+            "le modèle de lettre parle d'un certificat médical\n> à remettre sous 48 heures (section 5).",
+        )
+        p9 = next(p for p in contenu.lire_document(texte).politiques if p.code == "P9")
+        self.assertNotIn("48 heures", p9.html)
+
+    def test_le_code_d_un_type_vient_de_son_intitule_pas_de_son_rang(self):
+        self.assertEqual(
+            [t.code for t in self.document.types],
+            [
+                "S-REPRIMANDE",
+                "S-AVERTISSEMENT-ECRIT",
+                "S-MISE-A-PIED-DE-1-A-3-JOURS",
+                "S-MISE-A-PIED-DE-4-A-8-JOURS",
+                "S-LICENCIEMENT",
             ],
         )
 
@@ -209,3 +235,57 @@ class ImportTests(TestCase):
         )
         with self.assertRaises(CommandError):
             importer()
+
+    def test_publier_ne_publie_pas_une_politique_modifiee_dans_horilla(self):
+        importer()
+        p4 = politique("P4")
+        p4.body = "<p>Texte revu par les RH.</p>"
+        p4.save()
+        rapport = importer("--publier")
+        self.assertFalse(politique("P4").is_visible_to_all)
+        self.assertEqual(politiques().filter(is_visible_to_all=True).count(), 9)
+        self.assertIn("Politique modifiée dans Horilla, non publiée : P4", rapport)
+
+    def test_publier_ne_touche_pas_une_politique_ciblee_par_les_rh(self):
+        importer()
+        politique("P6").department.add(Department.objects.create(department="Bureau fictif"))
+        rapport = importer("--publier")
+        self.assertFalse(politique("P6").is_visible_to_all)
+        self.assertIn("Politique ciblée dans Horilla, non publiée : P6", rapport)
+
+    def test_publier_rappelle_les_passages_laisses_de_cote(self):
+        self.assertIn("Attention : le document contient encore", importer("--publier"))
+
+    def test_publier_a_blanc_n_ecrit_rien(self):
+        importer()
+        importer("--publier", "--dry-run")
+        self.assertFalse(politiques().filter(is_visible_to_all=True).exists())
+        self.assertEqual(FAQ.objects.count(), 0)
+
+    def test_une_politique_homonyme_creee_a_la_main_n_est_ni_doublee_ni_publiee(self):
+        Policy.objects.create(title="P8 | Signalement", body="<p>Saisie à la main.</p>", is_visible_to_all=False)
+        rapport = importer("--publier", "--forcer", "P8")
+        self.assertEqual(politiques().filter(title="P8 | Signalement").count(), 1)
+        self.assertFalse(politiques().get(title="P8 | Signalement").is_visible_to_all)
+        self.assertIn("--forcer n'agit pas sur une ligne créée à la main : P8", rapport)
+
+    def test_rejouer_la_faq_ne_cree_pas_de_doublon_et_protege_une_reponse_modifiee(self):
+        importer("--publier")
+        FAQ.objects.filter(question="Où trouver la charte ?").update(answer="Réponse revue par les RH.")
+        rapport = importer("--publier")
+        self.assertEqual(FAQ.objects.count(), 21)
+        self.assertEqual(FAQ.objects.get(question="Où trouver la charte ?").answer, "Réponse revue par les RH.")
+        self.assertIn("Questions de la FAQ protégées (modifiées dans Horilla) : 1", rapport)
+
+    def test_forcer_retablit_un_type_modifie(self):
+        importer()
+        Actiontype.objects.filter(title="Licenciement").update(block_option=False)
+        importer("--forcer", "s-licenciement")
+        self.assertTrue(Actiontype.objects.get(title="Licenciement").block_option)
+
+    def test_la_societe_peut_etre_nommee(self):
+        Company.objects.create(
+            company="Autre", address="Rue 2", country="Sénégal", state="Dakar", city="Dakar", zip="00001"
+        )
+        importer("--societe", "ONG Fictive")
+        self.assertEqual(list(politique("P1").company_id.all()), [self.societe])
