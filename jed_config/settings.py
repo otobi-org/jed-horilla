@@ -19,6 +19,7 @@ from horilla.settings import INSTALLED_APPS, SIDEBARS
 APPLICATIONS_JED = [
     "jed_fiches_poste",
     "jed_politiques",
+    "jed_conges",
 ]
 
 # Les listes sont complétées sur place, sans en créer de nouvelles : des
@@ -28,6 +29,48 @@ INSTALLED_APPS += [app for app in APPLICATIONS_JED if app not in INSTALLED_APPS]
 
 # Applications JED qui ajoutent une entrée au menu latéral.
 SIDEBARS += [app for app in ["jed_fiches_poste"] if app not in SIDEBARS]
+
+# --- Congés (lot L3) --------------------------------------------------------
+# Décisions D1 à D7 de data/referentiels/regles-conges-horilla.md (section 1).
+# Elles ne sont pas encore prises : chaque réglage porte la recommandation du
+# document. Un réglage se change dans .env (même nom), sans toucher au code,
+# puis les commandes jed_conges_parametrage et jed_conges_attribution se
+# rejouent. Les nombres de jours des droits, eux, sont dans data/parametres/.
+import os  # noqa: E402
+
+
+def _reglage(nom, defaut):
+    return os.environ.get(nom, defaut).strip()
+
+
+# D1 — « ouvrables » (lundi à samedi, 2 jours par mois) ou « ouvres » (lundi à vendredi).
+JED_CONGES_UNITE = _reglage("JED_CONGES_UNITE", "ouvrables")
+# D2 — types d'emploi de Horilla qui ont droit aux congés, séparés par des virgules.
+# Les vacataires sous contrat de travail ne se distinguent pas encore des
+# prestataires dans Horilla : seuls les permanents sont retenus pour l'instant.
+JED_CONGES_TYPES_EMPLOI = [
+    nom.strip() for nom in _reglage("JED_CONGES_TYPES_EMPLOI", "Permanent").split(",") if nom.strip()
+]
+# D3 — prise par anticipation des jours acquis avant 12 mois de service : « oui » ou « non ».
+JED_CONGES_PRISE_ANTICIPEE = _reglage("JED_CONGES_PRISE_ANTICIPEE", "oui")
+# D4 — délai minimal, en jours, entre la demande et le départ en congé annuel.
+JED_CONGES_DELAI_DEMANDE = int(_reglage("JED_CONGES_DELAI_DEMANDE", "15"))
+# D5 — au-delà de ce nombre de jours, un congé annuel passe par le Directeur exécutif.
+JED_CONGES_SEUIL_DIRECTEUR = int(_reglage("JED_CONGES_SEUIL_DIRECTEUR", "10"))
+# D6 — majoration pour les mères : « ccni » ou « code_du_travail ». Non développée
+# dans ce lot (le dossier n'a pas la date de naissance des enfants).
+JED_CONGES_MAJORATION_MERES = _reglage("JED_CONGES_MAJORATION_MERES", "ccni")
+# D7 — délai pour justifier une maladie : « ccni » (prévenir sous 6 jours,
+# certificat dans la semaine), « 48h » ou « 72h ». Contrôlé par les RH.
+JED_CONGES_JUSTIFICATIF_MALADIE = _reglage("JED_CONGES_JUSTIFICATIF_MALADIE", "ccni")
+
+# Réglages provisoires hors D1 à D7, à confirmer par le chef de projet.
+# Postes qui tiennent les niveaux « RH » et « Directeur exécutif » du circuit.
+JED_CONGES_POSTE_RH = _reglage("JED_CONGES_POSTE_RH", "Responsable ressources humaines")
+JED_CONGES_POSTE_DIRECTEUR = _reglage("JED_CONGES_POSTE_DIRECTEUR", "Directeur exécutif")
+# Fêtes à date fixe : « par_annee » (une ligne par année du document) ou
+# « recurrent » (une seule ligne, case « récurrent » de Horilla).
+JED_FERIES_DATES_FIXES = _reglage("JED_FERIES_DATES_FIXES", "par_annee")
 
 # Pendant les tests, les fichiers joints vont dans un dossier temporaire : le
 # dossier media/ de ce répertoire est celui que sert l'application.
