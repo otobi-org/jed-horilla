@@ -4,6 +4,7 @@ from jed_fiches_poste import views
 
 urlpatterns = [
     path("", views.liste, name="jed-fiches-poste-liste"),
+    path("reglages/", views.depuis_reglages, name="jed-fiches-poste-reglages"),
     path("postes-sans-fiche/", views.postes_sans_fiche, name="jed-fiches-poste-sans-fiche"),
     path("creer/", views.creer, name="jed-fiches-poste-creer"),
     path("<int:pk>/", views.detail, name="jed-fiches-poste-detail"),
