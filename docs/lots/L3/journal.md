@@ -27,3 +27,10 @@ Vérifié : rien de nouveau à vérifier (documentation et commentaire seulement
 Reste : fusion dans `jedhr-20`, `migrate` et mise en service, sur accord exprès. Signalement des deux défauts au projet Horilla.
 Questions (chef de projet) : l'API de Horilla est-elle utilisée à JED ; date d'appréciation de l'ancienneté pour la majoration.
 Pour : le chef de projet.
+
+### 2026-12-03 — Claude Code — fusion et mise en service (`jedhr-20`)
+Fait : sur accord du chef de projet, `lot-L3/conges` fusionnée dans `jedhr-20` ; `migrate jed_conges` (4 tables), `compilemessages`, `collectstatic`, redémarrage de `horilla-web` et `horilla-scheduler`. Essais à blanc sur la base en service : `jed_jours_feries` (42 jours fériés à créer, 10 dates estimées) et `jed_conges_parametrage` (10 types, dimanche, 4 lignes de barème à créer). Rien n'a été créé.
+Vérifié : services actifs, page de connexion en 200. Signalé par l'essai à blanc : le titulaire du niveau « RH » n'a pas le droit de modifier les demandes de congé ; 61 agents actifs sans responsable.
+Reste : imports réels (jours fériés, paramétrage, attribution), sur accord exprès. L'essai à blanc de `jed_conges_attribution` n'est possible qu'après le paramétrage réel. Pousser `jedhr-20` sur origin.
+Questions : réponses du chef de projet — l'API de Horilla est utilisée à JED : le défaut du cœur sur le refus par l'API (solde recrédité à celui qui refuse) est à traiter avant l'ouverture des congés aux agents ; la date d'appréciation de l'ancienneté est à demander aux RH, avec D1 à D7.
+Pour : le chef de projet.
