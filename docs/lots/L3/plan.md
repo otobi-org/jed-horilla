@@ -21,7 +21,7 @@ Aucun fichier du cœur n'est modifié. L'application `jed_conges` est ajoutée p
 | `jed_conges/controles.py` | Contrôles à la demande : ancienneté, délai (D4), prise anticipée (D3) |
 | `jed_conges/models.py` | `ElementParametre` (traces), `RegleTypeConge`, `MajorationAnciennete`, `MajorationAppliquee` |
 | `jed_conges/middleware.py`, `jed_conges/correctif_coeur.py` | Décisions en transaction ; ordre des niveaux (correctif à approuver) |
-| `jed_conges/tests/` | 125 tests, écrits avant le code, lancés sous PostgreSQL |
+| `jed_conges/tests/` | 126 tests, écrits avant le code, lancés sous PostgreSQL |
 
 Toutes les commandes qui écrivent ont `--dry-run`. `jed_conges_controle` n'écrit rien dans la base.
 
@@ -86,6 +86,12 @@ Après un changement de réglage : rejouer `jed_conges_parametrage`, puis `jed_c
 - Un seul titulaire par niveau « RH » et « Directeur exécutif » (le poste), sans suppléance : en son absence, seul un administrateur débloque les demandes. Règle de suppléance à fixer.
 - Un responsable hiérarchique hors circuit (maladie, maternité, accident : RH seules) ne peut ni valider ni refuser ; un autre agent des RH que le titulaire non plus.
 - Les contrôles à la demande (ancienneté, délai D4) jouent dans les écrans ; leur application aux demandes déposées par l'API n'a pas été vérifiée.
+- Approbation en lot par l'API : une seule demande non prête annule tout le lot (par l'écran, elle est ignorée et les autres passent).
+- Un changement de responsable hiérarchique, ou un jour férié ajouté qui fait franchir le seuil D5, refait le circuit au prochain enregistrement de la demande et annule les validations données, sans prévenir les valideurs.
+- Une demande refusée ne se ré-approuve que par un administrateur ; sinon l'agent en dépose une nouvelle.
+- Dans les vues de décision mises en transaction, une erreur inattendue donne une page d'erreur au lieu de la redirection avec message de Horilla.
+- Défaut du cœur, hors de ce lot : le refus par l'API (`PUT /api/leave/reject/`) recrédite le solde de celui qui refuse, pas celui du demandeur (`horilla_api/api_views/leave/views.py`). À signaler en amont ; à trancher : fermer les routes de décision de l'API si JED ne l'utilise pas.
+- Deux validations simultanées de la même demande ne sont pas verrouillées (comme dans Horilla).
 - Le contrôle annuel compte aussi « moins de 6 jours » pour un agent entré en cours d'année.
 - Une valeur non numérique pour `JED_CONGES_DELAI_DEMANDE` ou `JED_CONGES_SEUIL_DIRECTEUR` dans `.env` empêche l'application de démarrer.
 - Le titulaire du niveau « RH » doit avoir le droit de modifier les demandes de congé (groupe RH), sinon Horilla ne le laisse pas valider s'il n'encadre personne.

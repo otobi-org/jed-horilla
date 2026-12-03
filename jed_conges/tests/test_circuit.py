@@ -305,3 +305,14 @@ class CircuitTests(TestCase):
         self.approuver(self.monde.directeur, demande)
         self.assertEqual(self.etat(demande)[0], "approved")
         self.assertEqual(self.debit(avant), 11)
+
+    def test_une_demande_approuvee_puis_refusee_ne_repasse_pas_par_le_lot_de_l_api(self):
+        demande = self.demande(self.monde.agent, "CA", jours=3)
+        self.approuver(self.monde.chef, demande)
+        self.approuver(self.monde.rh, demande)
+        self.assertEqual(self.etat(demande)[0], "approved")
+        self.refuser(self.monde.rh, demande)
+        self.assertEqual(self.etat(demande), ("rejected", []))
+        self.api(self.monde.chef, "/api/leave/request-bulk-action/", leave_request_id=[demande.pk])
+        self.api(self.monde.rh, "/api/leave/request-bulk-action/", leave_request_id=[demande.pk])
+        self.assertEqual(self.etat(demande), ("rejected", []))

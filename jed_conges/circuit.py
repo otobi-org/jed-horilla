@@ -61,11 +61,17 @@ def reperer_une_demande_modifiee(sender, instance, raw=False, **_kwargs):
 
 @receiver(post_save, sender=LeaveRequest, dispatch_uid="jed_conges_circuit")
 def construire_le_circuit(sender, instance, raw=False, **_kwargs):
-    if raw or instance.status != "requested":
+    if raw or instance.status not in ("requested", "rejected"):
         return
     regle = RegleTypeConge.objects.filter(type_conge_id=instance.leave_type_id_id).first()
     if regle is None:
         return  # type hors paramétrage JED : validation habituelle de Horilla
+    if instance.status == "rejected":
+        # Les validations d'une demande refusée ne valent plus : sans cela, un
+        # chemin qui approuve sans regarder les niveaux la ferait repasser.
+        LeaveRequestConditionApproval.objects.filter(leave_request_id=instance).update(is_approved=False)
+        instance.__dict__.pop("_multiple_approvals_cache", None)
+        return
     lignes = LeaveRequestConditionApproval.objects.filter(leave_request_id=instance)
     attendus = approbateurs(instance, regle)
     en_place = list(lignes.order_by("sequence").values_list("manager_id", flat=True))
