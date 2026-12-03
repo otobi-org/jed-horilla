@@ -35,7 +35,7 @@ class ControlesTests(TestCase):
         return set()
 
     def test_d4_un_conge_annuel_demande_moins_de_quinze_jours_avant_est_refuse(self):
-        self.assertIn("jed_delai", self.refus(demande(self.monde.agent, "CA", dans=14)))
+        self.assertIn("jed_delai", self.refus(demande(self.monde.agent, "CA", dans=14, jours=3)))  # 3 jours : jamais un dimanche seul
 
     def test_d4_a_quinze_jours_le_conge_annuel_est_accepte(self):
         self.assertEqual(self.refus(demande(self.monde.agent, "CA", dans=15, jours=3)), set())

@@ -14,7 +14,7 @@ docs/procedures/reglages-jed.md.
 """
 
 from horilla.settings import *  # noqa: F401,F403
-from horilla.settings import INSTALLED_APPS, SIDEBARS
+from horilla.settings import INSTALLED_APPS, MIDDLEWARE, SIDEBARS
 
 APPLICATIONS_JED = [
     "jed_fiches_poste",
@@ -26,6 +26,14 @@ APPLICATIONS_JED = [
 # applications de Horilla (horilla_api, geofencing…) ajoutent elles-mêmes des
 # entrées à ces listes au chargement, et une copie les perdrait.
 INSTALLED_APPS += [app for app in APPLICATIONS_JED if app not in INSTALLED_APPS]
+
+# En dernier : les décisions sur une demande de congé s'exécutent dans une
+# transaction (voir jed_conges/middleware.py).
+MIDDLEWARE += [
+    intergiciel
+    for intergiciel in ["jed_conges.middleware.DecisionsDeCongeEnTransaction"]
+    if intergiciel not in MIDDLEWARE
+]
 
 # Applications JED qui ajoutent une entrée au menu latéral.
 SIDEBARS += [app for app in ["jed_fiches_poste"] if app not in SIDEBARS]

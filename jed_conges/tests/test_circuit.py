@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from jed_conges.tests.outils import Monde, attribuer, circuit, commande, demander, type_conge
+from jed_conges.tests.outils import Monde, attribuer, circuit, commande, demander, en_tant_que, type_conge
 from leave.models import LeaveRequest, LeaveRequestConditionApproval, LeaveType
 
 
@@ -101,12 +101,35 @@ class CircuitTests(TestCase):
         self.assertEqual(circuit(demande), [self.monde.chef, self.monde.rh, self.monde.directeur])
         self.assertEqual(LeaveRequestConditionApproval.objects.filter(leave_request_id=demande).count(), 3)
 
-    def test_le_circuit_n_est_pas_refait_apres_une_premiere_validation(self):
+    def test_une_demande_allongee_apres_une_validation_repart_du_premier_niveau(self):
+        # Sinon 3 jours validés par le responsable deviendraient 12 jours sans le Directeur exécutif.
         demande = self.demande(self.monde.agent, "CA", jours=3)
-        LeaveRequestConditionApproval.objects.filter(leave_request_id=demande, sequence=1).update(is_approved=True)
+        self.approuver(self.monde.chef, demande)
+        demande.refresh_from_db()
         demande.end_date = demande.start_date + timedelta(days=12)
+        with en_tant_que(self.monde.agent):
+            demande.full_clean()
+            demande.save()
+        self.assertEqual(circuit(demande), [self.monde.chef, self.monde.rh, self.monde.directeur])
+        self.assertEqual(self.etat(demande), ("requested", []))
+        self.approuver(self.monde.rh, demande)
+        self.assertEqual(self.etat(demande), ("requested", []))
+
+    def test_des_dates_changees_annulent_les_validations_meme_a_circuit_egal(self):
+        demande = self.demande(self.monde.agent, "CA", jours=3)
+        self.approuver(self.monde.chef, demande)
+        demande.refresh_from_db()
+        demande.end_date = demande.start_date + timedelta(days=4)
         demande.save()
-        self.assertEqual(circuit(demande), [self.monde.chef, self.monde.rh])
+        self.assertEqual(self.etat(demande), ("requested", []))
+
+    def test_un_enregistrement_sans_changement_garde_les_validations(self):
+        demande = self.demande(self.monde.agent, "CA", jours=3)
+        self.approuver(self.monde.chef, demande)
+        demande.refresh_from_db()
+        demande.description = "Précision"
+        demande.save()
+        self.assertEqual(self.etat(demande), ("requested", [self.monde.chef]))
 
     # --- Ordre des validations, par les écrans de Horilla ---------------------
 
@@ -190,3 +213,95 @@ class CircuitTests(TestCase):
         demande.status = "rejected"
         demande.save()
         self.assertEqual(self.etat(demande)[0], "rejected")
+
+    # --- Chemins du cœur qui écrivent le solde avant la demande (API) ---------
+
+    def api(self, employe, chemin, **donnees):
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        client.force_authenticate(user=employe.employee_user_id)
+        return client.put(chemin, data=donnees).status_code
+
+    def debit(self, avant):
+        solde = attribuer(self.monde.agent, "CA")
+        solde.refresh_from_db()
+        return avant - (solde.available_days + solde.carryforward_days)
+
+    def solde_de_depart(self):
+        solde = attribuer(self.monde.agent, "CA")
+        return solde.available_days + solde.carryforward_days
+
+    def test_par_l_api_un_niveau_qui_valide_deux_fois_ne_debite_rien(self):
+        avant = self.solde_de_depart()
+        demande = self.demande(self.monde.agent, "CA", jours=3)
+        for _essai in range(3):
+            self.api(self.monde.chef, f"/api/leave/approve/{demande.pk}/")
+            self.assertEqual(self.etat(demande), ("requested", [self.monde.chef]))
+            self.assertEqual(self.debit(avant), 0)
+        self.api(self.monde.rh, f"/api/leave/approve/{demande.pk}/")
+        self.assertEqual(self.etat(demande)[0], "approved")
+        self.assertEqual(self.debit(avant), 3)
+
+    def test_par_l_api_en_lot_les_rh_ne_passent_pas_avant_le_responsable(self):
+        avant = self.solde_de_depart()
+        demande = self.demande(self.monde.agent, "CA", jours=3)
+        for _essai in range(2):
+            self.api(self.monde.rh, "/api/leave/request-bulk-action/", leave_request_id=[demande.pk])
+            self.assertEqual(self.etat(demande), ("requested", []))
+            self.assertEqual(self.debit(avant), 0)
+        self.approuver(self.monde.chef, demande)
+        self.approuver(self.monde.rh, demande)
+        self.assertEqual(self.etat(demande)[0], "approved")
+        self.assertEqual(self.debit(avant), 3)
+
+    def test_par_l_api_trois_niveaux_un_seul_debit(self):
+        avant = self.solde_de_depart()
+        demande = self.demande(self.monde.agent, "CA", jours=12)
+        for niveau in (self.monde.chef, self.monde.rh, self.monde.directeur):
+            self.assertEqual(self.etat(demande)[0], "requested")
+            self.api(niveau, f"/api/leave/approve/{demande.pk}/")
+        self.assertEqual(self.etat(demande)[0], "approved")
+        self.assertEqual(self.debit(avant), 11)
+        demande.refresh_from_db()
+        self.assertEqual(demande.approved_available_days + demande.approved_carryforward_days, 11)
+
+    # --- Demande refusée ---------------------------------------------------------
+
+    def refuser(self, employe, demande):
+        self.client.force_login(employe.employee_user_id)
+        return self.client.post(
+            reverse("request-cancel", kwargs={"id": demande.pk}), {"reason": "Refus"}, HTTP_HX_REQUEST="true"
+        )
+
+    def test_une_demande_refusee_par_un_niveau_n_est_plus_approuvable(self):
+        avant = self.solde_de_depart()
+        demande = self.demande(self.monde.agent, "CA", jours=3)
+        self.refuser(self.monde.chef, demande)
+        self.assertEqual(self.etat(demande)[0], "rejected")
+        for niveau in (self.monde.chef, self.monde.rh):
+            self.approuver(niveau, demande)
+            self.api(niveau, f"/api/leave/approve/{demande.pk}/")
+        self.api(self.monde.rh, "/api/leave/request-bulk-action/", leave_request_id=[demande.pk])
+        self.assertEqual(self.etat(demande), ("rejected", []))
+        self.assertEqual(self.debit(avant), 0)
+
+    def test_un_refus_apres_une_premiere_validation_ne_se_retourne_pas(self):
+        avant = self.solde_de_depart()
+        demande = self.demande(self.monde.agent, "CA", jours=12)
+        self.approuver(self.monde.chef, demande)
+        self.refuser(self.monde.rh, demande)
+        self.approuver(self.monde.rh, demande)
+        self.approuver(self.monde.directeur, demande)
+        self.assertEqual(self.etat(demande)[0], "rejected")
+        self.assertEqual(self.debit(avant), 0)
+
+    def test_un_administrateur_approuve_par_l_ecran_tous_niveaux_d_un_coup(self):
+        avant = self.solde_de_depart()
+        demande = self.demande(self.monde.agent, "CA", jours=12)
+        administrateur = self.monde.directeur.employee_user_id
+        administrateur.is_superuser = True
+        administrateur.save()
+        self.approuver(self.monde.directeur, demande)
+        self.assertEqual(self.etat(demande)[0], "approved")
+        self.assertEqual(self.debit(avant), 11)

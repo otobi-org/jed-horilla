@@ -20,7 +20,8 @@ Aucun fichier du cœur n'est modifié. L'application `jed_conges` est ajoutée p
 | `jed_conges/circuit.py` | Circuit de validation par type de congé (section 5) |
 | `jed_conges/controles.py` | Contrôles à la demande : ancienneté, délai (D4), prise anticipée (D3) |
 | `jed_conges/models.py` | `ElementParametre` (traces), `RegleTypeConge`, `MajorationAnciennete`, `MajorationAppliquee` |
-| `jed_conges/tests/` | 117 tests, écrits avant le code, lancés sous PostgreSQL |
+| `jed_conges/middleware.py`, `jed_conges/correctif_coeur.py` | Décisions en transaction ; ordre des niveaux (correctif à approuver) |
+| `jed_conges/tests/` | 125 tests, écrits avant le code, lancés sous PostgreSQL |
 
 Toutes les commandes qui écrivent ont `--dry-run`. `jed_conges_controle` n'écrit rien dans la base.
 
@@ -51,13 +52,15 @@ Après un changement de réglage : rejouer `jed_conges_parametrage`, puis `jed_c
 ## Ce que `jed_conges` ajoute
 
 - **Circuit par type de congé.** Horilla ne déclenche les niveaux que par département et nombre de jours. `jed_conges` écrit lui-même les lignes de validation de Horilla à chaque dépôt de demande : N+1, RH, Directeur exécutif selon le type et le seuil D5. Un agent sans responsable va aux RH ; nul ne valide sa propre demande ; un approbateur n'apparaît qu'une fois.
-- **Ordre des niveaux.** Un niveau ne valide qu'après les précédents ; la demande n'est approuvée qu'après le dernier (voir « Défaut du cœur »).
+- **Ordre des niveaux.** Un niveau ne valide qu'après les précédents, et seulement une demande en attente. Une demande ne passe à « approuvée » que tous niveaux validés, quel que soit le chemin (écran, lot, API). Une demande refusée ne se ré-approuve pas, sauf par un administrateur.
+- **Demande modifiée.** Si le type ou les dates changent après une validation, les validations données sont annulées et le circuit repart du premier niveau.
+- **Décisions en transaction** (`jed_conges/middleware.py`). Les vues d'approbation et de refus de Horilla écrivent le solde et la demande sans transaction. Elles sont exécutées dans une transaction : une décision refusée n'écrit rien, solde compris.
 - **Contrôles à la demande** : 6 mois d'ancienneté pour la permission familiale, délai D4 pour le congé annuel (les RH peuvent saisir hors délai), 12 mois de service si D3 vaut `non`.
 - **Majoration pour ancienneté**, **contrôle annuel** : commandes à lancer par les RH ou le devops.
 
-## Défaut du cœur constaté
+## Défaut du cœur constaté, et correctif à approuver
 
-`LeaveRequest.multiple_approvals()` lit les niveaux sans les trier, et `leave_request_approve` clôt la demande quand « le dernier de la liste » valide. Sous PostgreSQL, l'ordre des lignes change après chaque validation : le vrai dernier niveau peut ne pas clore la demande, ou un niveau intermédiaire la clore. `jed_conges/circuit.py` s'en protège sans toucher au cœur (refus d'une clôture prématurée, clôture après le dernier niveau). Correctif d'une ligne à proposer en amont (`order_by("sequence")`) ; une retouche du cœur reste la décision du chef de projet.
+`LeaveRequest.multiple_approvals()` lit les niveaux sans les trier, et les vues clôturent la demande quand « le dernier de la liste » valide. Sous PostgreSQL, le vrai dernier niveau peut ne pas clore la demande, ou un niveau intermédiaire la clore. `jed_conges/correctif_coeur.py` remplace cette méthode à l'exécution par une version triée, sans modifier un fichier du cœur. **C'est une retouche du comportement du cœur : elle attend l'accord du chef de projet** (`docs/decisions/2026-12-03-ordre-des-niveaux-de-validation.md`).
 
 ## Écarts avec les documents
 
@@ -70,14 +73,21 @@ Après un changement de réglage : rejouer `jed_conges_parametrage`, puis `jed_c
 7. **Majoration pour les mères** : non développée (pas de date de naissance des enfants).
 8. **Stagiaires** : « Absence autorisée » traduite par le type « Absence courte non rémunérée ».
 9. **Maternité** : les 8 semaines après l'accouchement ne sont pas contrôlées (Horilla n'a pas la date d'accouchement) ; les 3 semaines supplémentaires se créditent à la main.
-10. **Repos hebdomadaire** : le dimanche déclaré dans Horilla vaut aussi pour la présence, la paie et les rapports de Horilla, pas seulement pour les congés.
+10. **D2, salariés en CDD** : la section 7 ouvre les congés aux CDD, « y compris vacataires sous contrat de travail ». Horilla ne distingue pas ces vacataires des prestataires : par défaut, seuls les « Permanent » reçoivent des types de congé. Les CDD attendent cette distinction (ou l'ajout de « Vacataire » au réglage).
+11. **Acquisition comptée depuis l'attribution** : le premier crédit mensuel est donné à la date où `jed_conges_attribution` tourne, pas à la date d'entrée. Un agent attribué un mois après son entrée a un mois de droit en moins, à corriger à la main.
+12. **Repos hebdomadaire** : le dimanche déclaré dans Horilla vaut aussi pour la présence, la paie et les rapports de Horilla, pas seulement pour les congés.
 
 ## Limites connues
 
 - Si la tâche planifiée de Horilla ne tourne pas pendant plus d'un mois, une seule acquisition mensuelle est rattrapée.
 - Une demande en attente ne réserve pas le solde : deux demandes en attente peuvent dépasser ensemble le solde ; la seconde est refusée à l'approbation.
 - Une permission familiale demandée en décembre pour janvier est contrôlée sur le solde de l'année en cours augmenté du droit de l'année suivante (calcul de Horilla).
-- Un niveau qui valide hors de son tour reçoit une page « accès refusé » de Horilla, pas un message dans l'écran.
+- Un niveau qui valide hors de son tour reçoit une page d'erreur de Horilla (« introuvable »), pas un message dans l'écran.
+- Un seul titulaire par niveau « RH » et « Directeur exécutif » (le poste), sans suppléance : en son absence, seul un administrateur débloque les demandes. Règle de suppléance à fixer.
+- Un responsable hiérarchique hors circuit (maladie, maternité, accident : RH seules) ne peut ni valider ni refuser ; un autre agent des RH que le titulaire non plus.
+- Les contrôles à la demande (ancienneté, délai D4) jouent dans les écrans ; leur application aux demandes déposées par l'API n'a pas été vérifiée.
+- Le contrôle annuel compte aussi « moins de 6 jours » pour un agent entré en cours d'année.
+- Une valeur non numérique pour `JED_CONGES_DELAI_DEMANDE` ou `JED_CONGES_SEUIL_DIRECTEUR` dans `.env` empêche l'application de démarrer.
 - Le titulaire du niveau « RH » doit avoir le droit de modifier les demandes de congé (groupe RH), sinon Horilla ne le laisse pas valider s'il n'encadre personne.
 - Une condition d'approbation multiple créée dans les réglages de Horilla remplacerait le circuit de JED pour son département : `jed_conges_parametrage` le signale.
 - Les tables de `jed_conges` n'existent pas avant `migrate` : aucun essai à blanc n'est possible sur la base en service avant cet accord.

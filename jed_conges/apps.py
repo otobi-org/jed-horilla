@@ -8,3 +8,6 @@ class JedCongesConfig(AppConfig):
 
     def ready(self):
         from jed_conges import circuit  # noqa: F401  (signaux du circuit de validation)
+        from jed_conges import correctif_coeur
+
+        correctif_coeur.appliquer()

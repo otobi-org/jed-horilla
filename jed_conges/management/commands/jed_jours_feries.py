@@ -22,6 +22,7 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import Q
 
 from base.models import Company, Holidays
 from jed_conges import feries
@@ -97,7 +98,8 @@ class Command(BaseCommand):
     # ----------------------------------------------------------------------
 
     def _jours(self):
-        return tout(Holidays).filter(company_id=self.societe)
+        # Un jour férié saisi sans société vaut pour toutes : il compte aussi.
+        return tout(Holidays).filter(Q(company_id=self.societe) | Q(company_id__isnull=True))
 
     def _charger(self, lu):
         valeurs = {"name": lu.nom, "start_date": lu.debut, "end_date": lu.fin, "recurring": lu.recurrent}

@@ -7,21 +7,17 @@ module écrit lui-même les lignes de validation de Horilla
 (leave.LeaveRequestConditionApproval), que les écrans de Horilla lisent.
 """
 
-import contextlib
-
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.db.models.signals import post_save, pre_save
 from django.dispatch import receiver
-from django.urls import reverse
 from django.utils.translation import gettext as _
-from notifications.signals import notify
 
 from employee.models import Employee
 from jed_conges.controles import situation
 from jed_conges.models import RegleTypeConge
 from jed_fiches_poste.models import tout
-from leave.models import AvailableLeave, LeaveRequest, LeaveRequestConditionApproval
+from leave.models import LeaveRequest, LeaveRequestConditionApproval
 
 
 def titulaires(intitule):
@@ -48,6 +44,21 @@ def approbateurs(demande, regle):
     return resultat
 
 
+CHAMPS_DE_LA_DEMANDE = ("leave_type_id_id", "start_date", "end_date", "start_date_breakdown", "end_date_breakdown")
+
+
+@receiver(pre_save, sender=LeaveRequest, dispatch_uid="jed_conges_demande_modifiee")
+def reperer_une_demande_modifiee(sender, instance, raw=False, **_kwargs):
+    """Une validation vaut pour le type et les dates validés : s'ils changent, le circuit repart."""
+    instance._jed_modifiee = False
+    if raw or not instance.pk or instance.status != "requested":
+        return
+    avant = sender._base_manager.filter(pk=instance.pk).first()
+    instance._jed_modifiee = avant is not None and any(
+        getattr(avant, champ) != getattr(instance, champ) for champ in CHAMPS_DE_LA_DEMANDE
+    )
+
+
 @receiver(post_save, sender=LeaveRequest, dispatch_uid="jed_conges_circuit")
 def construire_le_circuit(sender, instance, raw=False, **_kwargs):
     if raw or instance.status != "requested":
@@ -56,33 +67,36 @@ def construire_le_circuit(sender, instance, raw=False, **_kwargs):
     if regle is None:
         return  # type hors paramétrage JED : validation habituelle de Horilla
     lignes = LeaveRequestConditionApproval.objects.filter(leave_request_id=instance)
-    if lignes.filter(is_approved=True).exists() or lignes.filter(is_rejected=True).exists():
-        return  # la validation a commencé : le circuit ne change plus
     attendus = approbateurs(instance, regle)
-    if list(lignes.order_by("sequence").values_list("manager_id", flat=True)) == [e.pk for e in attendus]:
+    en_place = list(lignes.order_by("sequence").values_list("manager_id", flat=True))
+    if en_place == [personne.pk for personne in attendus] and not getattr(instance, "_jed_modifiee", False):
         return
+    # Demande nouvelle, ou modifiée : les validations déjà données valaient
+    # pour une autre demande. Le circuit repart du premier niveau.
     lignes.delete()
     for rang, personne in enumerate(attendus, start=1):
         LeaveRequestConditionApproval.objects.create(sequence=rang, leave_request_id=instance, manager_id=personne)
+    instance._jed_modifiee = False
     instance.__dict__.pop("_multiple_approvals_cache", None)
 
 
 @receiver(pre_save, sender=LeaveRequestConditionApproval, dispatch_uid="jed_conges_ordre")
 def valider_dans_l_ordre(sender, instance, raw=False, **_kwargs):
     """
-    Horilla laisse un niveau valider avant le précédent, et clôt la demande dès
-    que le dernier niveau a validé. Pour un type paramétré par JED, un niveau
-    ne valide qu'après les précédents.
+    Horilla laisse un niveau valider avant le précédent, et laisse valider une
+    demande déjà refusée. Pour un type paramétré par JED, un niveau ne valide
+    qu'une demande en attente, et après les niveaux précédents.
     """
     if raw or not instance.pk or not instance.is_approved:
         return
     if sender.objects.filter(pk=instance.pk, is_approved=True).exists():
         return
-    if not RegleTypeConge.objects.filter(type_conge_id=instance.leave_request_id.leave_type_id_id).exists():
+    demande = LeaveRequest._base_manager.filter(pk=instance.leave_request_id_id).first()
+    if demande is None or not RegleTypeConge.objects.filter(type_conge_id=demande.leave_type_id_id).exists():
         return
-    en_attente = sender.objects.filter(
-        leave_request_id=instance.leave_request_id, sequence__lt=instance.sequence, is_approved=False
-    )
+    if demande.status != "requested":
+        raise PermissionDenied(_("This leave request is no longer awaiting validation."))
+    en_attente = sender.objects.filter(leave_request_id=demande, sequence__lt=instance.sequence, is_approved=False)
     if en_attente.exists():
         raise PermissionDenied(_("The previous approval level has not validated this leave request yet."))
 
@@ -94,61 +108,18 @@ def _niveaux_en_attente(demande):
 @receiver(pre_save, sender=LeaveRequest, dispatch_uid="jed_conges_cloture_prematuree")
 def refuser_une_cloture_prematuree(sender, instance, raw=False, **_kwargs):
     """
-    Horilla clôt la demande quand « le dernier approbateur de la liste » valide,
-    et lit cette liste sans la trier : selon l'ordre rendu par la base, un
-    niveau intermédiaire peut être pris pour le dernier. Pour un type paramétré
-    par JED, une demande ne passe à « approuvée » que tous niveaux validés.
+    Certains chemins de Horilla approuvent sans regarder les niveaux :
+    l'approbation en lot de l'API, ou l'approbation d'une demande déjà refusée.
+    Pour un type paramétré par JED, une demande ne passe à « approuvée » que
+    tous niveaux validés. Ce refus annule aussi ce que la vue a déjà écrit,
+    solde compris (voir jed_conges/middleware.py).
     (Un administrateur valide d'abord tous les niveaux : il n'est pas bloqué.)
     """
     if raw or not instance.pk or instance.status != "approved":
         return
-    if not sender._base_manager.filter(pk=instance.pk, status="requested").exists():
-        return
+    if sender._base_manager.filter(pk=instance.pk, status__in=("approved", "cancel_requested")).exists():
+        return  # déjà approuvée (ou annulation refusée) : rien ne change
     if not RegleTypeConge.objects.filter(type_conge_id=instance.leave_type_id_id).exists():
         return
     if _niveaux_en_attente(instance).exists():
         raise PermissionDenied(_("Every approval level must validate this leave request before it is approved."))
-
-
-@receiver(post_save, sender=LeaveRequestConditionApproval, dispatch_uid="jed_conges_cloture")
-def clore_apres_le_dernier_niveau(sender, instance, raw=False, **_kwargs):
-    """
-    Pendant du contrôle précédent : quand le dernier niveau a validé, la
-    demande est approuvée et le solde débité ici, comme le fait Horilla
-    (report d'abord, puis jours de l'année). Si Horilla clôt aussi la demande
-    dans la même requête, il réécrit les mêmes valeurs : rien n'est débité
-    deux fois.
-    """
-    if raw or not instance.is_approved:
-        return
-    demande = LeaveRequest._base_manager.filter(pk=instance.leave_request_id_id, status="requested").first()
-    if demande is None or _niveaux_en_attente(demande).exists():
-        return
-    if not RegleTypeConge.objects.filter(type_conge_id=demande.leave_type_id_id).exists():
-        return
-    solde = AvailableLeave._base_manager.filter(
-        employee_id=demande.employee_id_id, leave_type_id=demande.leave_type_id_id
-    ).first()
-    jours = demande.requested_days or 0
-    if solde is None or solde.available_days + solde.carryforward_days < jours:
-        return  # Horilla refuse lui aussi d'approuver sans solde suffisant
-    if jours > solde.carryforward_days:
-        reste = jours - solde.carryforward_days
-        demande.approved_carryforward_days = solde.carryforward_days
-        solde.carryforward_days = 0
-        solde.available_days -= reste
-        demande.approved_available_days = reste
-    else:
-        solde.carryforward_days -= jours
-        demande.approved_carryforward_days = jours
-    demande.status = "approved"
-    demande.save()
-    solde.save()
-    with contextlib.suppress(Exception):
-        notify.send(
-            instance.manager_id,
-            recipient=demande.employee_id.employee_user_id,
-            verb="Your Leave request has been approved",
-            icon="people-circle",
-            redirect=reverse("user-request-view") + f"?id={demande.id}",
-        )

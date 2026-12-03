@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-03 22:42+0000\n"
+"POT-Creation-Date: 2026-12-03 23:00+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,13 +17,17 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
-#: circuit.py:87
+#: circuit.py:98
+msgid "This leave request is no longer awaiting validation."
+msgstr "Cette demande de congé n'est plus en attente de validation."
+
+#: circuit.py:101
 msgid "The previous approval level has not validated this leave request yet."
 msgstr ""
 "Le niveau de validation précédent n'a pas encore validé cette demande de "
 "congé."
 
-#: circuit.py:110
+#: circuit.py:125
 msgid ""
 "Every approval level must validate this leave request before it is approved."
 msgstr ""

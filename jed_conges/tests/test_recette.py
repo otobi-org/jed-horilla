@@ -88,7 +88,7 @@ class CasDeRecetteTests(TestCase):
         commande("jed_jours_feries", "--source", str(FERIES))
         attribuer(self.monde.agent, "CA", jours=24)
         # Du vendredi 25 février au mardi 29 février 2028 : vendredi, samedi et mardi.
-        demande = demander(self.monde.agent, "CA", date(2028, 2, 25), date(2028, 2, 29))
+        demande = demander(self.monde.agent, "CA", date(2028, 2, 25), date(2028, 2, 29), par=saisie())
         self.assertEqual(demande.requested_days, 3)
 
     def test_cas_4_seize_ans_d_anciennete_vingt_six_jours_par_an(self):
