@@ -285,6 +285,44 @@ class CommandeImportTests(TestCase):
         self.assertEqual(gardien.mission, "<p>Validée par les RH.</p>")
         self.assertIn("Fiche déjà validée, non modifiée : FP-01", sortie)
 
+    def test_forcer_ne_touche_pas_une_fiche_archivee(self):
+        self.lancer()
+        charge = FichePoste.objects.get(reference="FP-03")
+        charge.mission = "<p>Archivée telle quelle.</p>"
+        charge.save()
+        charge.archiver()
+        sortie = self.lancer("--forcer", "FP-03")
+        charge.refresh_from_db()
+        self.assertEqual(charge.mission, "<p>Archivée telle quelle.</p>")
+        self.assertEqual(charge.statut, FichePoste.ARCHIVEE)
+        self.assertEqual(FichePoste.objects.filter(reference="FP-03").count(), 1)
+        self.assertIn("Fiche archivée, non modifiée : FP-03", sortie)
+
+    def test_un_brouillon_cree_a_la_main_avec_une_reference_du_document_est_protege(self):
+        FichePoste.objects.create(
+            reference="FP-01", intitule="Saisie à la main", societe=self.societe,
+            mission="<p>Écrit par les RH.</p>",
+        )
+        sortie = self.lancer()
+        fiche = FichePoste.objects.get(reference="FP-01")
+        self.assertEqual(fiche.intitule, "Saisie à la main")
+        self.assertEqual(fiche.mission, "<p>Écrit par les RH.</p>")
+        self.assertIn("Brouillon modifié dans Horilla, non écrasé : FP-01", sortie)
+
+    def test_un_rattachement_ajoute_a_la_main_reste_quand_l_import_reecrit_la_fiche(self):
+        self.lancer()
+        charge = FichePoste.objects.get(reference="FP-03")
+        chauffeur = JobPosition.objects.create(
+            job_position="Chauffeur", department_id=self.postes["comptable"].department_id
+        )
+        charge.definir_postes([chauffeur])
+        charge.profil = "<p>Complété par les RH.</p>"
+        charge.save()
+        self.lancer("--forcer", "FP-03")
+        charge.refresh_from_db()
+        self.assertEqual(charge.profil, "")  # la fiche a bien été réécrite
+        self.assertEqual(list(charge.postes_rattaches()), [chauffeur])
+
     def test_un_rattachement_ajoute_a_la_main_n_est_jamais_supprime(self):
         self.lancer()
         charge = FichePoste.objects.get(reference="FP-03")  # sans poste au manifeste

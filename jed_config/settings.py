@@ -27,3 +27,15 @@ INSTALLED_APPS += [app for app in APPLICATIONS_JED if app not in INSTALLED_APPS]
 
 # Applications JED qui ajoutent une entrée au menu latéral.
 SIDEBARS += [app for app in ["jed_fiches_poste"] if app not in SIDEBARS]
+
+# Pendant les tests, les fichiers joints vont dans un dossier temporaire : le
+# dossier media/ de ce répertoire est celui que sert l'application.
+import sys  # noqa: E402
+
+if "test" in sys.argv:
+    import atexit
+    import shutil
+    import tempfile
+
+    MEDIA_ROOT = tempfile.mkdtemp(prefix="jed-tests-media-")
+    atexit.register(shutil.rmtree, MEDIA_ROOT, ignore_errors=True)

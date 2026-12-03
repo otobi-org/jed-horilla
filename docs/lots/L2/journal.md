@@ -58,3 +58,24 @@ Vérifié : 93 tests verts sur SQLite ; `check` et `makemigrations --check` sans
 Reste : inchangé (tests sous PostgreSQL, `migrate`, import, mise en service, contrôle des écrans dans un navigateur, recette RH). Cette série de changements n'a pas été relue par jed-relecteur.
 
 Pour : jed-relecteur, puis le chef de projet.
+
+### 3 décembre 2026 — jed-relecteur, puis Claude Code — relecture des décisions et tests sous PostgreSQL
+
+Fait : relecture indépendante du commit 12a3982d6 par jed-relecteur : les sept décisions sont appliquées, aucun nouveau point bloquant. Base de test PostgreSQL créée par le chef de projet (`test_horilla_db`). Corrigés après la relecture : les tests n'écrivent plus dans le dossier `media/` servi par l'application (`MEDIA_ROOT` temporaire pendant les tests, dans `jed_config/settings.py`) ; trois tests d'import ajoutés (`--forcer` sur une fiche archivée, brouillon créé à la main avec une référence du document, rattachement manuel conservé quand l'import réécrit la fiche).
+
+Vérifié : `manage.py test jed_fiches_poste --settings=jed_config.settings --keepdb` : 96 tests verts sous PostgreSQL (93 avant les trois ajouts, verts aussi). Les 96 tests n'ont pas été rejoués sur SQLite après les ajouts. `showmigrations` : la migration `0001_initial` n'est pas appliquée sur la base en service.
+
+Reste :
+- `migrate`, essai à blanc et import réel, mise en service de `DJANGO_SETTINGS_MODULE`, contrôle des écrans dans un navigateur (dont ce que l'éditeur de texte renvoie au formulaire : il peut changer l'empreinte d'import), recette RH ;
+- `makemigrations --check` sur toutes les applications signale une migration en attente dans le cœur (`horilla_documents/0004`), étrangère à cette branche : à traiter à part, décision du chef de projet ;
+- points mineurs non traités : coût de la descente hiérarchique (recalculée par fiche), intitulé « Copie de … » tronqué à 100 caractères, fichier joint absent du disque, et ceux de la relecture précédente ;
+- à écrire dans la procédure d'import : un brouillon protégé ne reçoit pas les postes nouveaux du document.
+
+Questions (chef de projet) :
+1. Un responsable intermédiaire désactivé coupe aujourd'hui la vue du responsable au-dessus sur ses agents. Faut-il traverser les intermédiaires inactifs ?
+2. Un poste détaché à la main d'un brouillon dont le texte n'a pas changé est rattaché de nouveau par l'import suivant, sans signalement. Faut-il l'empêcher ?
+3. Une fiche validée peut avoir pour fiche supérieure un brouillon, dont l'agent lit alors l'intitulé (onglet, détail, PDF). Faut-il masquer cet intitulé, ou refuser la validation tant que la fiche supérieure n'est pas validée ?
+4. Les responsables téléchargent aussi le fichier joint, la décision 6 ne citant que l'agent. Voulu ? Le champ est libellé « Fichier d'origine », le lien « fichier officiel » : quel libellé retenir ?
+5. « Dupliquer » recopie aussi la société, la catégorie, les horaires et le supérieur en texte libre. Voulu ?
+
+Pour : le chef de projet.
