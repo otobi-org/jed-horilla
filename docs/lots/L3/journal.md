@@ -1,0 +1,29 @@
+# Journal du lot L3 — Congés, demandes et documents
+
+### 2026-12-03 — Claude Code — jours fériés et congés (`lot-L3/conges`)
+Fait : application `jed_conges` ; commandes `jed_jours_feries`, `jed_conges_parametrage`, `jed_conges_attribution`, `jed_conges_majorations`, `jed_conges_controle` ; circuit de validation par type de congé et contrôles à la demande ; tables `data/parametres/conges-types.csv` et `conges-majorations-anciennete.csv` ; documents de référence versés dans `data/referentiels/` ; plan (`docs/lots/L3/plan.md`) et procédure (`docs/procedures/conges.md`).
+Vérifié : `manage.py test jed_conges --settings=jed_config.settings --keepdb` sous PostgreSQL : 117 tests, 116 verts, 1 sauté (cas de recette 10, reprise des soldes hors lot). Aucune migration induite dans le cœur.
+Reste : rien n'a été exécuté sur la base en service (ni `migrate`, ni import, ni essai à blanc : les tables de `jed_conges` n'y existent pas). Reprise des soldes. Majoration pour les mères. Suite complète de Horilla non rejouée.
+Questions (chef de projet, puis RH et Directeur exécutif) : décisions D1 à D7 ; noms courts ; date d'appréciation de l'ancienneté pour la majoration ; vacataires sous contrat de travail à distinguer des prestataires ; droits des stagiaires ; droit du titulaire RH à valider ; correctif du cœur sur l'ordre des niveaux ; les dix écarts listés dans le plan.
+Pour : jed-relecteur, puis le chef de projet.
+
+### 2026-12-03 — Claude Code — corrections après relecture (`lot-L3/conges`)
+Fait : relecture de jed-relecteur, trois points bloquants dans le circuit, corrigés. (1) Double débit possible par l'API : les décisions s'exécutent en transaction (`jed_conges/middleware.py`), une décision refusée n'écrit rien. (2) Demande refusée ré-approuvable sans tous les niveaux : refusé. (3) Demande allongée après une validation : le circuit repart du premier niveau. La clôture propre à JED est retirée ; l'ordre des niveaux est rendu au cœur par `jed_conges/correctif_coeur.py`. Tests dépendants de la date corrigés ; jour férié saisi sans société pris en compte ; écarts et limites ajoutés au plan.
+Vérifié : `test jed_conges` : 125 tests, 124 verts, 1 sauté. `test leave` (cœur, avec `jed_conges`) : 133 verts. Sous PostgreSQL.
+Reste : seconde relecture des corrections. Points non bloquants de la relecture laissés en limites dans le plan (suppléance, refus par un responsable hors circuit, API et contrôles à la demande).
+Questions (chef de projet) : accord sur le correctif à l'exécution du cœur (`docs/decisions/2026-12-03-ordre-des-niveaux-de-validation.md`) ; une demande refusée peut-elle être ré-approuvée, et par qui ; suppléance des niveaux RH et Directeur exécutif ; l'API est-elle utilisée à JED.
+Pour : jed-relecteur (seconde passe), puis le chef de projet.
+
+### 2026-12-03 — Claude Code — seconde relecture (`lot-L3/conges`)
+Fait : seconde passe de jed-relecteur sur les corrections : les trois bloquants sont levés, aucun nouveau bloquant dans le code. Une variante corrigée (demande approuvée, refusée, puis ré-approuvée par le lot de l'API) : les validations d'une demande refusée sont remises à zéro. Limites ajoutées au plan.
+Vérifié : `test jed_conges` : 126 tests, 125 verts, 1 sauté ; `test leave` : 133 verts. Sous PostgreSQL.
+Reste : l'accord du chef de projet sur `jed_conges/correctif_coeur.py` bloque la fusion. Non vérifié : formulaires HTTP de modification, validations simultanées, suite Horilla hors `leave`, retour arrière de la migration, comportement sous gunicorn.
+Questions : voir l'entrée précédente, plus : l'API de Horilla est-elle utilisée à JED (défaut du cœur sur le refus par l'API).
+Pour : le chef de projet.
+
+### 2026-12-03 — Claude Code — accord du chef de projet (`lot-L3/conges`)
+Fait : le chef de projet approuve le correctif à l'exécution de l'ordre des niveaux, et les comportements actuels du circuit (déblocage par un administrateur en l'absence d'un titulaire ; demande refusée ré-approuvable par un administrateur seulement). Décision consignée.
+Vérifié : rien de nouveau à vérifier (documentation et commentaire seulement).
+Reste : fusion dans `jedhr-20`, `migrate` et mise en service, sur accord exprès. Signalement des deux défauts au projet Horilla.
+Questions (chef de projet) : l'API de Horilla est-elle utilisée à JED ; date d'appréciation de l'ancienneté pour la majoration.
+Pour : le chef de projet.

@@ -1,0 +1,186 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the PACKAGE package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-03 23:00+0000\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#: circuit.py:98
+msgid "This leave request is no longer awaiting validation."
+msgstr "Cette demande de congé n'est plus en attente de validation."
+
+#: circuit.py:101
+msgid "The previous approval level has not validated this leave request yet."
+msgstr ""
+"Le niveau de validation précédent n'a pas encore validé cette demande de "
+"congé."
+
+#: circuit.py:125
+msgid ""
+"Every approval level must validate this leave request before it is approved."
+msgstr ""
+"Tous les niveaux de validation doivent valider cette demande avant qu'elle "
+"soit approuvée."
+
+#: controles.py:63
+#, python-format
+msgid ""
+"This leave must be requested at least %(jours)s days before it starts. "
+"Please contact HR."
+msgstr ""
+"Ce congé se demande au moins %(jours)s jours avant le départ. Adressez-vous "
+"aux RH."
+
+#: controles.py:73
+msgid ""
+"The joining date of this employee is not recorded: the seniority cannot be "
+"checked. Please contact HR."
+msgstr ""
+"La date d'entrée de cet agent n'est pas renseignée : l'ancienneté ne peut "
+"pas être vérifiée. Adressez-vous aux RH."
+
+#: controles.py:78
+#, python-format
+msgid ""
+"This leave type requires %(mois)s months of seniority at the start date."
+msgstr ""
+"Ce type de congé demande %(mois)s mois d'ancienneté à la date de départ."
+
+#: models.py:20
+msgid "Holiday"
+msgstr "Jour férié"
+
+#: models.py:20 models.py:52
+msgid "Leave type"
+msgstr "Type de congé"
+
+#: models.py:20
+msgid "Weekly off day"
+msgstr "Jour de repos hebdomadaire"
+
+#: models.py:29
+msgid "Configured item"
+msgstr "Élément paramétré"
+
+#: models.py:30
+msgid "Configured items"
+msgstr "Éléments paramétrés"
+
+#: models.py:54
+msgid "Code"
+msgstr "Code"
+
+#: models.py:55
+msgid "Name in the reference document"
+msgstr "Nom dans le document de référence"
+
+#: models.py:59
+msgid "Approval levels"
+msgstr "Niveaux de validation"
+
+#: models.py:60
+msgid ""
+"In order, comma separated: N1 (line manager), RH, DE (executive director)."
+msgstr ""
+"Dans l'ordre, séparés par des virgules : N1 (responsable hiérarchique), RH, "
+"DE (Directeur exécutif)."
+
+#: models.py:65
+msgid "Approval levels above the day threshold"
+msgstr "Niveaux de validation au-delà du seuil de jours"
+
+#: models.py:67
+msgid "Required seniority (months)"
+msgstr "Ancienneté exigée (mois)"
+
+#: models.py:69
+msgid "Months of service before the leave can be taken"
+msgstr "Mois de service avant de pouvoir prendre le congé"
+
+#: models.py:71
+msgid "Days to take every year"
+msgstr "Jours à prendre chaque année"
+
+#: models.py:72
+msgid "Notice period applies"
+msgstr "Délai de demande applicable"
+
+#: models.py:73
+msgid "Joining date required"
+msgstr "Date d'entrée exigée"
+
+#: models.py:74
+msgid "Receives seniority bonus days"
+msgstr "Reçoit les majorations pour ancienneté"
+
+#: models.py:75
+msgid "Reserved to (F: women)"
+msgstr "Réservé à (F : femmes)"
+
+#: models.py:76
+msgid "Open to interns"
+msgstr "Ouvert aux stagiaires"
+
+#: models.py:79
+msgid "JED leave type rule"
+msgstr "Règle JED d'un type de congé"
+
+#: models.py:80
+msgid "JED leave type rules"
+msgstr "Règles JED des types de congé"
+
+#: models.py:94
+msgid "In force from"
+msgstr "En vigueur le"
+
+#: models.py:95
+msgid "Years of service"
+msgstr "Années de service"
+
+#: models.py:96 models.py:126
+msgid "Bonus days"
+msgstr "Jours de majoration"
+
+#: models.py:99
+msgid "Seniority bonus scale line"
+msgstr "Ligne du barème d'ancienneté"
+
+#: models.py:100
+msgid "Seniority bonus scale"
+msgstr "Barème des majorations pour ancienneté"
+
+#: models.py:123
+msgid "Employee"
+msgstr "Agent"
+
+#: models.py:124
+msgid "Year"
+msgstr "Année"
+
+#: models.py:125
+msgid "Kind"
+msgstr "Nature"
+
+#: models.py:127
+msgid "Seniority assessed on"
+msgstr "Ancienneté appréciée au"
+
+#: models.py:131
+msgid "Applied bonus"
+msgstr "Majoration appliquée"
+
+#: models.py:132
+msgid "Applied bonuses"
+msgstr "Majorations appliquées"
