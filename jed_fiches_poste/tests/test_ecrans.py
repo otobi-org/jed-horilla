@@ -170,7 +170,10 @@ class ListesTests(TestCase):
     def test_filtres_de_la_liste(self):
         adresse = reverse("jed-fiches-poste-liste")
         self.assertContains(self.client.get(adresse), "Gardien")
-        self.assertNotContains(self.client.get(adresse, {"q": "comptable"}), "FP-01")
+        creer_fiche("Chauffeur")  # FP-03, non archivée
+        chauffeurs = self.client.get(adresse, {"q": "chauff"})
+        self.assertContains(chauffeurs, "FP-03")
+        self.assertNotContains(chauffeurs, "FP-01")
         archivees = self.client.get(adresse, {"statut": FichePoste.ARCHIVEE})
         self.assertContains(archivees, "FP-02")
         self.assertNotContains(archivees, "FP-01")

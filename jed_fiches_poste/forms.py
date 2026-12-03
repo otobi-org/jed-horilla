@@ -1,12 +1,14 @@
 from django import forms
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.utils.translation import gettext_lazy as _
 
 from base.models import Company, JobPosition
 from jed_fiches_poste.contenu import nettoyer_html
 from jed_fiches_poste.models import FichePoste, tout
 
-TEXTES_RICHES = ("mission", "taches", "competences", "profil", "conditions", "contenu_integral")
+# Le texte intégral n'est pas dans le formulaire : c'est la référence telle qu'importée.
+TEXTES_RICHES = ("mission", "taches", "competences", "profil", "conditions")
 
 
 class FichePosteForm(forms.ModelForm):
@@ -32,7 +34,6 @@ class FichePosteForm(forms.ModelForm):
             "competences",
             "profil",
             "conditions",
-            "contenu_integral",
             "fichier_source",
         ]
         widgets = {
@@ -83,6 +84,8 @@ class FichePosteForm(forms.ModelForm):
         fiche = super().save(commit=False)
         if fiche.societe_id is None and tout(Company).count() == 1:
             fiche.societe = tout(Company).first()
-        fiche.save()
-        fiche.definir_postes(self.cleaned_data.get("postes") or [])
+        # Tout ou rien : pas de fiche enregistrée sans ses postes.
+        with transaction.atomic():
+            fiche.save()
+            fiche.definir_postes(self.cleaned_data.get("postes") or [])
         return fiche

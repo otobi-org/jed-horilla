@@ -72,6 +72,19 @@ def peut_voir_agents(utilisateur):
     return peut_tout_voir(utilisateur) or est_responsable(employe_de(utilisateur))
 
 
+def agents_visibles(utilisateur, fiche):
+    """
+    Les agents d'une fiche que l'utilisateur peut voir : tous pour les RH,
+    ceux de son équipe pour un responsable, aucune liste pour un agent.
+    """
+    if peut_tout_voir(utilisateur):
+        return fiche.agents()
+    moi = employe_de(utilisateur)
+    if not est_responsable(moi):
+        return None
+    return fiche.agents().filter(employee_work_info__reporting_manager_id=moi)
+
+
 def peut_voir_onglet(utilisateur, employe):
     """L'onglet de la fiche employé : l'agent lui-même, son responsable, les RH."""
     if employe is None:

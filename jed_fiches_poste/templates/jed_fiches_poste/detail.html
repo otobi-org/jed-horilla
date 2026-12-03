@@ -30,7 +30,7 @@
                     <button class="oh-btn oh-btn--secondary" type="submit">{% trans "Validate" %}</button></form>
             {% endif %}
             {% if peut_valider and fiche.statut != "archivee" %}
-                <form method="post" action="{% url 'jed-fiches-poste-archiver' fiche.pk %}" onsubmit="return confirm('{% trans "Archive this job description?" %}')">{% csrf_token %}
+                <form method="post" action="{% url 'jed-fiches-poste-archiver' fiche.pk %}" onsubmit="return confirm('{% filter escapejs %}{% trans "Archive this job description?" %}{% endfilter %}')">{% csrf_token %}
                     <button class="oh-btn oh-btn--danger" type="submit">{% trans "Archive" %}</button></form>
             {% endif %}
         </div>
@@ -38,7 +38,7 @@
 
     <div class="oh-card" style="padding:1.25rem;margin-bottom:1rem">
         {% include "jed_fiches_poste/_rubriques.html" %}
-        {% if fiche.fichier_source %}
+        {% if fiche.fichier_source and versions is not None %}
             <p><a href="{{ fiche.fichier_source.url }}">{% trans "Source file" %}</a></p>
         {% endif %}
     </div>

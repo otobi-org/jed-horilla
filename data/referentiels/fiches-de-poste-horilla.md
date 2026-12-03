@@ -108,7 +108,7 @@ Le rapport final donne le nombre de fiches créées, mises à jour, ignorées (d
    - « Créer une offre » : l'offre est créée non publiée, absente de la page publique des offres, avec les postes de la fiche ;
    - import : 28 références lues, deuxième passage sans doublon, fiche validée non modifiée, poste introuvable signalé et non créé, FP-11 contenant la version du CREPE.
 2. Lancer les tests sous PostgreSQL, comme la base en service.
-3. Import en `--dry-run`, puis import réel après accord d'Ismaila.
+3. Import en `--dry-run`, puis import réel après accord du chef de projet.
 4. Relecture par jed-relecteur avant fusion.
 5. Recette RH : relire chaque fiche dans Horilla, compléter les rubriques vides, renseigner la fiche supérieure, puis valider.
 

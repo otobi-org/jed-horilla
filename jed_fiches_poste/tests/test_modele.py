@@ -137,6 +137,72 @@ class ValidationTests(TestCase):
         subordonne.refresh_from_db()
         self.assertEqual(subordonne.fiche_superieure, revision)
 
+    def test_une_revision_abandonnee_n_empeche_pas_la_suivante(self):
+        fiche = creer_fiche(postes=[self.postes["comptable"]])
+        fiche.valider(self.rh)
+        fiche.creer_revision().archiver()
+        suivante = fiche.creer_revision()
+        self.assertEqual((suivante.statut, suivante.version), (FichePoste.BROUILLON, 3))
+        self.assertEqual(FichePoste.pour_poste(self.postes["comptable"]), fiche)
+
+    def test_une_revision_peut_changer_les_postes(self):
+        fiche = creer_fiche(postes=[self.postes["gardien_atelier"], self.postes["comptable"]])
+        fiche.valider(self.rh)
+        revision = fiche.creer_revision()
+        revision.definir_postes([self.postes["gardien_atelier"], self.postes["gardien_bureau"]])
+        # Rien ne change tant que la révision n'est pas validée.
+        self.assertEqual(FichePoste.pour_poste(self.postes["comptable"]), fiche)
+        self.assertIsNone(FichePoste.pour_poste(self.postes["gardien_bureau"]))
+        revision.valider(self.rh)
+        self.assertEqual(FichePoste.pour_poste(self.postes["gardien_atelier"]), revision)
+        self.assertEqual(FichePoste.pour_poste(self.postes["gardien_bureau"]), revision)
+        self.assertIsNone(FichePoste.pour_poste(self.postes["comptable"]))
+
+    def test_archiver_une_fiche_validee_laisse_ses_postes_a_sa_revision(self):
+        fiche = creer_fiche(postes=[self.postes["comptable"]])
+        fiche.valider(self.rh)
+        revision = fiche.creer_revision()
+        fiche.archiver()
+        self.assertEqual(FichePoste.pour_poste(self.postes["comptable"]), revision)
+        self.assertEqual(set(FichePoste.postes_sans_fiche()) & {self.postes["comptable"]}, set())
+
+    def test_une_fiche_validee_ne_se_modifie_plus_par_save(self):
+        fiche = creer_fiche(postes=[self.postes["comptable"]])
+        fiche.valider(self.rh)
+        fiche.mission = "<p>Changée en douce.</p>"
+        with self.assertRaises(ValidationError):
+            fiche.save()
+        with self.assertRaises(ValidationError):
+            fiche.definir_postes([])
+        fiche.refresh_from_db()
+        self.assertEqual(fiche.mission, "<p>Mission fictive.</p>")
+        self.assertEqual(fiche.postes_rattaches().count(), 1)
+
+    def test_une_fiche_archivee_ne_revient_pas(self):
+        fiche = creer_fiche()
+        fiche.archiver()
+        fiche.statut = FichePoste.BROUILLON
+        with self.assertRaises(ValidationError):
+            fiche.save()
+
+    def test_un_seul_brouillon_et_une_seule_validee_par_reference(self):
+        fiche = creer_fiche()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            FichePoste.objects.create(intitule="Doublon", reference=fiche.reference, version=2)
+        fiche.valider(self.rh)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            FichePoste.objects.create(
+                intitule="Doublon", reference=fiche.reference, version=2, statut=FichePoste.VALIDEE
+            )
+
+    def test_les_bascules_de_postes_sont_tracees(self):
+        from auditlog.models import LogEntry
+
+        fiche = creer_fiche(postes=[self.postes["comptable"]])
+        lien = fiche.rattachements.get()
+        fiche.archiver()
+        self.assertIn("en_vigueur", LogEntry.objects.get_for_object(lien).first().changes_dict)
+
     def test_seul_un_brouillon_se_valide(self):
         fiche = creer_fiche()
         fiche.valider(self.rh)

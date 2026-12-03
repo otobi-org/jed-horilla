@@ -11,7 +11,7 @@ import re
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models, transaction
+from django.db import IntegrityError, models, transaction
 from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
@@ -204,10 +204,59 @@ class FichePoste(HorillaModel):
         ]
         return f"FP-{max(numeros, default=0) + 1:02d}"
 
+    # Champs figés dès que la fiche n'est plus un brouillon. Le fichier signé
+    # peut être joint après la validation ; la fiche supérieure suit les
+    # nouvelles versions (voir valider).
+    CHAMPS_FIGES = (
+        "reference",
+        "version",
+        "intitule",
+        "intitule_court",
+        "mission",
+        "taches",
+        "competences",
+        "profil",
+        "conditions",
+        "horaires",
+        "categorie",
+        "rattachement_texte",
+        "contenu_integral",
+        "societe_id",
+    )
+
+    def _refuser_modification_hors_brouillon(self):
+        """Une fiche validée ou archivée ne change plus : on crée une nouvelle version."""
+        if not self.pk:
+            return
+        en_base = (
+            FichePoste.objects.filter(pk=self.pk).values("statut", *self.CHAMPS_FIGES).first()
+        )
+        if en_base is None or en_base["statut"] == self.BROUILLON:
+            return
+        if en_base["statut"] == self.ARCHIVEE and self.statut != self.ARCHIVEE:
+            raise ValidationError(_("An archived job description cannot be changed."))
+        if any(en_base[champ] != getattr(self, champ) for champ in self.CHAMPS_FIGES):
+            raise ValidationError(
+                _("A validated job description is not edited directly: create a new version.")
+            )
+
     def save(self, *args, **kwargs):
-        if not self.reference:
+        self._refuser_modification_hors_brouillon()
+        if self.reference:
+            super().save(*args, **kwargs)
+            return
+        # Référence automatique : deux créations simultanées peuvent viser le
+        # même numéro ; la contrainte d'unicité refuse la seconde, qui réessaie.
+        for essai in range(3):
             self.reference = self.prochaine_reference()
-        super().save(*args, **kwargs)
+            try:
+                with transaction.atomic():
+                    super().save(*args, **kwargs)
+                return
+            except IntegrityError:
+                self.reference = ""
+                if essai == 2:
+                    raise
 
     def clean(self):
         super().clean()
@@ -265,6 +314,10 @@ class FichePoste(HorillaModel):
         postes = list(postes)
         if self.statut == self.ARCHIVEE:
             raise ValidationError(_("An archived job description cannot be changed."))
+        if self.statut == self.VALIDEE:
+            raise ValidationError(
+                _("A validated job description is not edited directly: create a new version.")
+            )
         conflits = self.postes_en_conflit(postes)
         if conflits.exists():
             raise ValidationError(
@@ -314,6 +367,12 @@ class FichePoste(HorillaModel):
     def versions(self):
         return FichePoste.objects.filter(reference=self.reference).order_by("-version")
 
+    def _basculer_liens(self, en_vigueur):
+        """Enregistre chaque lien un à un, pour que l'historique garde la trace de la bascule."""
+        for lien in self.rattachements.exclude(en_vigueur=en_vigueur):
+            lien.en_vigueur = en_vigueur
+            lien.save()
+
     # --- Cycle de vie ------------------------------------------------------
 
     def valider(self, utilisateur):
@@ -337,7 +396,9 @@ class FichePoste(HorillaModel):
             if precedente is not None and precedente.statut == self.VALIDEE:
                 precedente.statut = self.ARCHIVEE
                 precedente.save()
-                precedente.rattachements.update(en_vigueur=False)
+                precedente._basculer_liens(False)
+            if precedente is not None:
+                # Les fiches subordonnées suivent la nouvelle version.
                 FichePoste.objects.filter(fiche_superieure=precedente).exclude(pk=self.pk).update(
                     fiche_superieure=self
                 )
@@ -345,7 +406,7 @@ class FichePoste(HorillaModel):
             self.validee_par = utilisateur
             self.date_validation = timezone.localdate()
             self.save()
-            self.rattachements.update(en_vigueur=True)
+            self._basculer_liens(True)
 
     def creer_revision(self):
         """Le brouillon de la version suivante d'une fiche validée (un seul à la fois)."""
@@ -357,15 +418,17 @@ class FichePoste(HorillaModel):
         with transaction.atomic():
             revision = FichePoste(
                 reference=self.reference,
-                version=self.version + 1,
+                # Après la plus haute version de la référence : un brouillon
+                # de révision abandonné (archivé) garde son numéro.
+                version=max(self.versions().values_list("version", flat=True)) + 1,
                 version_precedente=self,
                 **{champ: getattr(self, champ) for champ in self.CHAMPS_DE_CONTENU},
             )
             revision.save()
-            RattachementPoste.objects.bulk_create(
-                RattachementPoste(fiche=revision, poste_id=poste_id, en_vigueur=False)
-                for poste_id in self.rattachements.values_list("poste_id", flat=True)
-            )
+            for poste_id in self.rattachements.values_list("poste_id", flat=True):
+                RattachementPoste.objects.create(
+                    fiche=revision, poste_id=poste_id, en_vigueur=False
+                )
         return revision
 
     def archiver(self):
@@ -374,7 +437,7 @@ class FichePoste(HorillaModel):
         with transaction.atomic():
             self.statut = self.ARCHIVEE
             self.save()
-            self.rattachements.update(en_vigueur=False)
+            self._basculer_liens(False)
             # Un brouillon de révision devient la seule fiche de ses postes.
             for revision in self.revisions.filter(statut=self.BROUILLON):
                 for lien in revision.rattachements.all():
@@ -399,7 +462,7 @@ class RattachementPoste(models.Model):
     poste = models.ForeignKey(
         JobPosition, on_delete=models.CASCADE, related_name="rattachements_fiche"
     )
-    en_vigueur = models.BooleanField(default=True)
+    en_vigueur = models.BooleanField(default=True, verbose_name=_("In force"))
 
     class Meta:
         verbose_name = _("Job position link")

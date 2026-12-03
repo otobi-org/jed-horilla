@@ -3,6 +3,7 @@ from io import BytesIO
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import IntegrityError
 from django.db.models import Q
 from django.http import HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
@@ -13,6 +14,7 @@ from base.models import Department
 from employee.models import Employee, EmployeeWorkInformation
 from horilla.decorators import login_required
 from jed_fiches_poste import droits, offres
+from jed_fiches_poste.contenu import nettoyer_html
 from jed_fiches_poste.forms import FichePosteForm
 from jed_fiches_poste.models import FichePoste, tout
 
@@ -85,7 +87,7 @@ def liste(request):
         {
             "fiche": fiche,
             "nb_postes": fiche.rattachements.count(),
-            "nb_agents": fiche.agents().count(),
+            "nb_agents": len(droits.agents_visibles(request.user, fiche) or []),
         }
         for fiche in fiches.distinct().order_by("reference", "-version")
     ]
@@ -142,7 +144,7 @@ def detail(request, pk):
             "fiche": fiche,
             "rubriques": _rubriques(fiche),
             "postes": fiche.postes_rattaches().select_related("department_id"),
-            "agents": fiche.agents() if droits.peut_voir_agents(request.user) else None,
+            "agents": droits.agents_visibles(request.user, fiche),
             "versions": fiche.versions() if rh else None,
             "journal": journal,
             "revision": fiche.revisions.filter(statut=FichePoste.BROUILLON).first() if rh else None,
@@ -158,9 +160,18 @@ def detail(request, pk):
 def _formulaire(request, fiche, titre):
     formulaire = FichePosteForm(request.POST or None, request.FILES or None, instance=fiche)
     if request.method == "POST" and formulaire.is_valid():
-        fiche = formulaire.save()
-        messages.success(request, _("Job description saved."))
-        return redirect(fiche)
+        try:
+            fiche = formulaire.save()
+        except ValidationError as erreur:
+            formulaire.add_error(None, erreur)
+        except IntegrityError:
+            formulaire.add_error(
+                None,
+                _("The action could not be completed: the job description changed meanwhile. Try again."),
+            )
+        else:
+            messages.success(request, _("Job description saved."))
+            return redirect(fiche)
     return render(
         request, GABARITS + "formulaire.html", {"formulaire": formulaire, "fiche": fiche, "titre": titre}
     )
@@ -198,6 +209,12 @@ def _action(request, pk, permissions, traitement):
         suite = traitement(fiche)
     except ValidationError as erreur:
         messages.error(request, _erreurs(erreur))
+        suite = None
+    except IntegrityError:
+        messages.error(
+            request,
+            _("The action could not be completed: the job description changed meanwhile. Try again."),
+        )
         suite = None
     return suite or redirect(fiche)
 
@@ -262,7 +279,8 @@ def pdf(request, pk):
         GABARITS + "pdf.html",
         {
             "fiche": fiche,
-            "rubriques": _rubriques(fiche),
+            # Nettoyage strict : le moteur PDF ne doit charger aucune ressource distante.
+            "rubriques": [(titre, nettoyer_html(texte)) for titre, texte in _rubriques(fiche)],
             "postes": fiche.postes_rattaches().select_related("department_id"),
         },
     )

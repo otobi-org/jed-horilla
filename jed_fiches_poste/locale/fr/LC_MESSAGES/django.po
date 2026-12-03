@@ -307,3 +307,13 @@ msgstr ""
 
 msgid "The PDF could not be generated."
 msgstr "Le PDF n'a pas pu être généré."
+
+msgid "In force"
+msgstr "En vigueur"
+
+msgid ""
+"The action could not be completed: the job description changed meanwhile. "
+"Try again."
+msgstr ""
+"L'action n'a pas abouti : la fiche de poste a changé entre-temps. "
+"Réessayez."

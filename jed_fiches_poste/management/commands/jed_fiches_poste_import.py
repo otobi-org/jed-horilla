@@ -77,7 +77,10 @@ class Command(BaseCommand):
         existantes = FichePoste.objects.filter(reference=lue.reference)
         if existantes.exclude(statut=FichePoste.BROUILLON).exists():
             self.compteurs["ignorees"] += 1
-            self.messages.append(f"Fiche déjà validée, non modifiée : {lue.reference}")
+            if existantes.filter(statut=FichePoste.VALIDEE).exists():
+                self.messages.append(f"Fiche déjà validée, non modifiée : {lue.reference}")
+            else:
+                self.messages.append(f"Fiche archivée, non modifiée : {lue.reference}")
             return
         fiche = existantes.first()
         creation = fiche is None
@@ -134,7 +137,7 @@ class Command(BaseCommand):
         ecrire(f"Références lues : {lues}")
         ecrire(f"Fiches créées : {self.compteurs['creees']}")
         ecrire(f"Fiches mises à jour : {self.compteurs['mises_a_jour']}")
-        ecrire(f"Fiches ignorées (déjà validées) : {self.compteurs['ignorees']}")
+        ecrire(f"Fiches ignorées (déjà validées ou archivées) : {self.compteurs['ignorees']}")
         ecrire(f"Fiches en erreur : {self.compteurs['erreurs']}")
         if self.messages:
             ecrire("")

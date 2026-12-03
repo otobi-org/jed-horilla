@@ -74,7 +74,7 @@ Le nom du service (`server` ici) est à vérifier dans le `docker-compose.yaml` 
 
 ## Groupes « RH » et « Responsable RH »
 
-La migration de `jed_fiches_poste` crée les deux groupes s'ils n'existent pas. Horilla donne les groupes **par société** : on place une personne dans un groupe depuis sa fiche employé, onglet « Groupes et permissions », pour la société ONG JED. Ajouter un utilisateur à un groupe par l'administration Django seule ne suffit pas.
+Après chaque `migrate`, `jed_fiches_poste` crée les deux groupes s'ils n'existent pas et leur redonne leurs droits sur les fiches (un droit retiré à la main revient donc au `migrate` suivant). Horilla donne les groupes **par société** : on place une personne dans un groupe depuis sa fiche employé, onglet « Groupes et permissions », pour la société ONG JED. Ajouter un utilisateur à un groupe par l'administration Django seule ne suffit pas.
 
 ## Import initial des fiches de poste
 

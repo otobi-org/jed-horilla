@@ -163,6 +163,9 @@ def decouper(texte):
                 rubriques[courante].append(ligne)
             continue
         titre = gras.group(1).strip()
+        if titre.endswith(":") and not gras.group(2).strip():
+            # Intertitre écrit avec un deux-points final, sans valeur sur la ligne.
+            titre = titre.rstrip(" \u00a0\u202f:")
         if titre.endswith(":"):
             # Étiquette suivie de sa valeur sur la même ligne.
             courante = None

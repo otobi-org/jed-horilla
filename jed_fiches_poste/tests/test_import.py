@@ -131,6 +131,11 @@ class LectureTests(SimpleTestCase):
         self.assertIn("Version du second centre", gardien.rubriques["mission"])
         self.assertIn("Garder le second centre.", gardien.rubriques["mission"])
 
+    def test_un_intertitre_termine_par_deux_points_reste_un_intertitre(self):
+        rubriques = contenu.decouper("**Compétences nécessaires :**\n\n- Rigueur.\n\n**Lieu d'affectation :** Dakar")
+        self.assertIn("Rigueur.", rubriques["competences"])
+        self.assertIn("Dakar", rubriques["conditions"])
+
     def test_markdown_en_html_nettoye(self):
         html = contenu.markdown_en_html(
             "**Mission**\n\n- Un :\n  - deux ;\n  - trois.\n\n<script>alert(1)</script>"
@@ -243,9 +248,16 @@ class CommandeImportTests(TestCase):
             fiche.refresh_from_db()
             self.assertEqual(fiche.mission, "<p>Validée par les RH.</p>")
         self.assertEqual(FichePoste.objects.count(), 4)
-        self.assertIn("Fiches ignorées (déjà validées) : 1", sortie)
+        self.assertIn("Fiches ignorées (déjà validées ou archivées) : 1", sortie)
         self.assertIn("Fiche déjà validée, non modifiée : FP-01", sortie)
         self.assertIn("Fiches mises à jour : 2", sortie)
+
+    def test_une_fiche_archivee_n_est_pas_recreee(self):
+        self.lancer()
+        FichePoste.objects.get(reference="FP-03").archiver()
+        sortie = self.lancer()
+        self.assertEqual(FichePoste.objects.filter(reference="FP-03").count(), 1)
+        self.assertIn("Fiche archivée, non modifiée : FP-03", sortie)
 
     def test_dry_run_n_ecrit_rien(self):
         sortie = self.lancer("--dry-run")

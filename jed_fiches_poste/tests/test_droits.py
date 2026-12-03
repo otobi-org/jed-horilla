@@ -164,10 +164,43 @@ class DroitsTests(TestCase):
             reverse("jed-fiches-poste-creer"),
             {"intitule": "Chauffeur", "taches": '<ul><li>Conduire</li></ul><iframe src="x"></iframe>'},
         )
-        fiche = FichePoste.objects.filter(intitule="Chauffeur").first()
-        if fiche is not None:  # sinon la saisie a été refusée : c'est aussi acceptable
-            self.assertNotIn("iframe", fiche.taches)
-            self.assertIn("<li>Conduire</li>", fiche.taches)
+        fiche = FichePoste.objects.get(intitule="Chauffeur")
+        self.assertNotIn("iframe", fiche.taches)
+        self.assertIn("<li>Conduire</li>", fiche.taches)
+
+    def test_l_agent_exporte_le_pdf_de_sa_propre_fiche(self):
+        self.client.force_login(self.gardien.employee_user_id)
+        reponse = self.client.get(self.adresse("jed-fiches-poste-pdf", self.fiche_gardien))
+        self.assertEqual(reponse.status_code, 200)
+        self.assertEqual(reponse["Content-Type"], "application/pdf")
+
+    def test_un_responsable_ne_voit_que_les_agents_de_son_equipe(self):
+        # Un second gardien du même poste, hors de l'équipe du chef.
+        from jed_fiches_poste.tests.outils import creer_employe as creer
+
+        creer("Horsequipe", self.postes["gardien_atelier"])
+        self.client.force_login(self.chef.employee_user_id)
+        agents = self.client.get(self.adresse("jed-fiches-poste-detail", self.fiche_gardien)).context["agents"]
+        self.assertEqual(list(agents), [self.gardien])
+        # L'agent, lui, ne reçoit aucune liste.
+        self.client.force_login(self.gardien.employee_user_id)
+        reponse = self.client.get(self.adresse("jed-fiches-poste-detail", self.fiche_gardien))
+        self.assertIsNone(reponse.context["agents"])
+        # Les RH voient les deux.
+        self.client.force_login(self.rh)
+        reponse = self.client.get(self.adresse("jed-fiches-poste-detail", self.fiche_gardien))
+        self.assertEqual(reponse.context["agents"].count(), 2)
+
+    def test_le_texte_integral_n_est_pas_modifiable_par_le_formulaire(self):
+        self.brouillon.contenu_integral = "<p>Texte importé.</p>"
+        self.brouillon.save()
+        self.client.force_login(self.rh)
+        self.client.post(
+            self.adresse("jed-fiches-poste-modifier", self.brouillon),
+            {"intitule": "Gardien de bureau", "contenu_integral": "<p>Réécrit.</p>"},
+        )
+        self.brouillon.refresh_from_db()
+        self.assertEqual(self.brouillon.contenu_integral, "<p>Texte importé.</p>")
 
     def test_un_visiteur_non_connecte_est_renvoye_a_la_connexion(self):
         reponse = self.client.get(reverse("jed-fiches-poste-liste"))
