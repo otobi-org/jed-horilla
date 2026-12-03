@@ -79,3 +79,18 @@ Questions (chef de projet) :
 5. « Dupliquer » recopie aussi la société, la catégorie, les horaires et le supérieur en texte libre. Voulu ?
 
 Pour : le chef de projet.
+
+### 3 décembre 2026 — Claude Code — migrate et import des fiches de poste sur la base en service
+
+Fait, avec l'accord du chef de projet : `migrate --settings=jed_config.settings` (`jed_fiches_poste.0001_initial`, seule migration en attente ; groupes « RH » et « Responsable RH » créés) ; essai à blanc de l'import, puis import réel de `data/referentiels/fiches-de-poste-horilla.md`.
+
+Vérifié : essai à blanc et import réel sans erreur, mêmes chiffres. Dans la base : 28 fiches, toutes en brouillon et en version 1 ; 31 rattachements, tous en vigueur. Une anomalie : intitulé court à renseigner sur FP-25.
+
+Reste :
+- services non redémarrés et `DJANGO_SETTINGS_MODULE` non posé dans systemd : le site en service ne montre pas encore les fiches ;
+- contrôle des écrans dans un navigateur, recette RH ;
+- rubriques vides à compléter par les RH : « profil » (27 fiches), « conditions » (18), « tâches » (FP-21, FP-22, FP-25), « compétences » (FP-02, FP-25) ;
+- 41 postes de Horilla sans fiche : à confirmer avec les RH ;
+- les cinq questions de l'entrée précédente, toujours ouvertes.
+
+Pour : le chef de projet (mise en service), puis les RH (recette).
