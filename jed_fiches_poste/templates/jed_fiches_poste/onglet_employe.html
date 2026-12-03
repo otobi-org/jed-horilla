@@ -1,0 +1,13 @@
+{% load i18n %}
+<div class="oh-card" style="padding:1.25rem">
+    {% if fiche %}
+        {% include "jed_fiches_poste/_rubriques.html" %}
+        <div style="display:flex;gap:.5rem">
+            <a class="oh-btn oh-btn--light" href="{% url 'jed-fiches-poste-pdf' fiche.pk %}">{% trans "Export as PDF" %}</a>
+        </div>
+    {% else %}
+        <p style="color:#888;margin:0">
+            {% if poste %}{% trans "No job description for this job position." %}{% else %}{% trans "No job description: this employee has no job position." %}{% endif %}
+        </p>
+    {% endif %}
+</div>

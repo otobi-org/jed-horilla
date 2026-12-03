@@ -2,7 +2,7 @@
 
 from django.contrib.auth.models import Group, Permission
 
-from base.models import Company, Department, JobPosition
+from base.models import Company, CompanyGroupAssignment, Department, JobPosition
 from employee.models import Employee, EmployeeWorkInformation
 from jed_fiches_poste.models import FichePoste
 
@@ -43,10 +43,18 @@ def creer_employe(prenom, poste=None, responsable=None):
 
 
 def creer_fiche(intitule="Gardien", postes=(), **champs):
-    fiche = FichePoste.objects.create(intitule=intitule, mission="<p>Mission fictive.</p>", **champs)
+    champs.setdefault("mission", "<p>Mission fictive.</p>")
+    fiche = FichePoste.objects.create(intitule=intitule, **champs)
     if postes:
         fiche.definir_postes(postes)
     return fiche
+
+
+def _oublier_les_droits_en_cache(utilisateur):
+    # Django garde les droits d'un utilisateur en mémoire sur l'objet.
+    for cache in ("_perm_cache", "_user_perm_cache", "_group_perm_cache"):
+        if hasattr(utilisateur, cache):
+            delattr(utilisateur, cache)
 
 
 def donner_droits(utilisateur, *codes, application="jed_fiches_poste"):
@@ -54,7 +62,18 @@ def donner_droits(utilisateur, *codes, application="jed_fiches_poste"):
         utilisateur.user_permissions.add(
             Permission.objects.get(content_type__app_label=application, codename=code)
         )
+    _oublier_les_droits_en_cache(utilisateur)
 
 
 def mettre_dans_groupe(utilisateur, nom):
-    utilisateur.groups.add(Group.objects.get(name=nom))
+    """
+    Place un utilisateur dans un groupe comme le fait Horilla : l'appartenance
+    est donnée pour une société (CompanyGroupAssignment), car Horilla résout
+    les droits des groupes par société (COMPANY_SCOPED_PERMISSIONS).
+    """
+    groupe = Group.objects.get(name=nom)
+    utilisateur.groups.add(groupe)
+    CompanyGroupAssignment.objects.get_or_create(
+        user=utilisateur, company=Company.objects.first(), group=groupe
+    )
+    _oublier_les_droits_en_cache(utilisateur)

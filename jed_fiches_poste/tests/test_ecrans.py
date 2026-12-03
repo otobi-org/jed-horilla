@@ -73,9 +73,9 @@ class PagePosteTests(TestCase):
 
     def test_la_page_du_poste_affiche_le_bloc(self):
         from base.cbv.job_position import JobPositionDetailView
-        from horilla.inherit.view_registry import get_replacement
 
-        vue = get_replacement(JobPositionDetailView) or JobPositionDetailView
+        # L'extension remplace la vue de Horilla à l'instanciation.
+        vue = JobPositionDetailView()
         self.assertIn("fiche_de_poste_col", [ligne[1] for ligne in vue.body])
 
 

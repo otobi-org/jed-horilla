@@ -14,14 +14,16 @@ docs/procedures/reglages-jed.md.
 """
 
 from horilla.settings import *  # noqa: F401,F403
-from horilla.settings import INSTALLED_APPS as _APPS_HORILLA
-from horilla.settings import SIDEBARS as _MENUS_HORILLA
+from horilla.settings import INSTALLED_APPS, SIDEBARS
 
 APPLICATIONS_JED = [
     "jed_fiches_poste",
 ]
 
-INSTALLED_APPS = [*_APPS_HORILLA, *APPLICATIONS_JED]
+# Les listes sont complétées sur place, sans en créer de nouvelles : des
+# applications de Horilla (horilla_api, geofencing…) ajoutent elles-mêmes des
+# entrées à ces listes au chargement, et une copie les perdrait.
+INSTALLED_APPS += [app for app in APPLICATIONS_JED if app not in INSTALLED_APPS]
 
 # Applications JED qui ajoutent une entrée au menu latéral.
-SIDEBARS = [*_MENUS_HORILLA, "jed_fiches_poste"]
+SIDEBARS += [app for app in ["jed_fiches_poste"] if app not in SIDEBARS]

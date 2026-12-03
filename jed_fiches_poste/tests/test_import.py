@@ -284,9 +284,9 @@ class CommandeImportTests(TestCase):
         self.assertIn("Version du CREPE", fp11.contenu_integral)
         self.assertIn("Coordonner le comité local de gestion du projet.", fp11.contenu_integral)
         self.assertTrue(all(f.statut == FichePoste.BROUILLON for f in FichePoste.objects.all()))
-        fp25 = FichePoste.objects.get(reference="FP-25")
-        self.assertTrue(fp25.intitule_court)
-        self.assertLessEqual(len(fp25.intitule_court), 50)
+        # L'import n'invente pas d'intitulé court : il signale celui qui manque.
+        self.assertEqual(FichePoste.objects.get(reference="FP-25").intitule_court, "")
+        self.assertIn("Intitulé court à renseigner : FP-25", sortie)
         sortie = self.lancer(source=DOCUMENT_REEL)
         self.assertEqual(FichePoste.objects.count(), 28)
         self.assertIn("Fiches créées : 0", sortie)

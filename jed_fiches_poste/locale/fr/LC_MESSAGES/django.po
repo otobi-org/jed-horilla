@@ -1,0 +1,309 @@
+# Libellés français de jed_fiches_poste (fiches de poste JED).
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: jed_fiches_poste\n"
+"POT-Creation-Date: 2026-12-03 10:42+0000\n"
+"Language-Team: JED\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "Job description"
+msgstr "Fiche de poste"
+
+msgid "Job positions"
+msgstr "Postes"
+
+msgid "A job position can have only one job description that is not archived."
+msgstr "Un poste ne peut avoir qu'une seule fiche de poste non archivée."
+
+#, python-format
+msgid "%(poste)s already has a job description (%(reference)s)."
+msgstr "%(poste)s a déjà une fiche de poste (%(reference)s)."
+
+msgctxt "job description"
+msgid "Draft"
+msgstr "Brouillon"
+
+msgctxt "job description"
+msgid "Validated"
+msgstr "Validée"
+
+msgctxt "job description"
+msgid "Archived"
+msgstr "Archivée"
+
+msgid "Reference"
+msgstr "Référence"
+
+msgid "Assigned automatically when left empty (FP-01, FP-02…)."
+msgstr "Attribuée automatiquement si elle est laissée vide (FP-01, FP-02…)."
+
+msgid "Job title"
+msgstr "Intitulé du poste"
+
+msgid "Short job title"
+msgstr "Intitulé court"
+
+msgid ""
+"Required when the job title is longer than 50 characters. Used as the title "
+"of job offers."
+msgstr ""
+"Obligatoire quand l'intitulé dépasse 50 caractères. Sert de titre aux offres"
+" d'emploi."
+
+msgid "Mission"
+msgstr "Mission"
+
+msgid "Main tasks"
+msgstr "Tâches principales"
+
+msgid "Required skills"
+msgstr "Compétences nécessaires"
+
+msgid "Profile"
+msgstr "Profil"
+
+msgid "Education, experience, driving licence, languages."
+msgstr "Formation, expérience, permis, langues."
+
+msgid "Conditions"
+msgstr "Conditions"
+
+msgid "Place, type of contract, obligations, indicators, means provided."
+msgstr ""
+"Lieu, nature du contrat, obligations, indicateurs, moyens mis à disposition."
+
+msgid "Working hours"
+msgstr "Horaires"
+
+msgid "Category"
+msgstr "Catégorie"
+
+msgid "Category of the collective agreement (9A, 7B, 6e, 3e…)."
+msgstr "Catégorie de la convention collective (9A, 7B, 6e, 3e…)."
+
+msgid "Superior stated by the job description"
+msgstr "Supérieur indiqué par la fiche"
+
+msgid "Superior job description"
+msgstr "Fiche du poste supérieur"
+
+msgid "Full text"
+msgstr "Texte intégral"
+
+msgid "Full text of the job description as imported."
+msgstr "Texte complet de la fiche, tel qu'il a été importé."
+
+msgid "Source file"
+msgstr "Fichier d'origine"
+
+msgid "Signed Word or PDF version."
+msgstr "Version Word ou PDF signée."
+
+msgid "Status"
+msgstr "Statut"
+
+msgid "Version"
+msgstr "Version"
+
+msgid "Previous version"
+msgstr "Version précédente"
+
+msgid "Validated by"
+msgstr "Validée par"
+
+msgid "Validation date"
+msgstr "Date de validation"
+
+msgid "Company"
+msgstr "Société"
+
+msgid "Modified at"
+msgstr "Modifiée le"
+
+msgid "Job descriptions"
+msgstr "Fiches de poste"
+
+msgid ""
+"The job title is longer than 50 characters: a short job title is required."
+msgstr "L'intitulé dépasse 50 caractères : un intitulé court est obligatoire."
+
+msgid "A job description cannot be its own superior."
+msgstr "Une fiche ne peut pas être sa propre fiche supérieure."
+
+msgid "An archived job description cannot be changed."
+msgstr "Une fiche archivée ne peut plus être modifiée."
+
+msgid "Only a draft can be validated."
+msgstr "Seul un brouillon peut être validé."
+
+msgid "Only a validated job description can be revised."
+msgstr "Seule une fiche validée peut recevoir une nouvelle version."
+
+msgid "This job description is already archived."
+msgstr "Cette fiche est déjà archivée."
+
+msgid "Job position link"
+msgstr "Rattachement à un poste"
+
+msgid "Job position links"
+msgstr "Rattachements aux postes"
+
+msgid "No job description"
+msgstr "Aucune fiche de poste"
+
+msgid "A job offer can only be created from a validated job description."
+msgstr "Une offre d'emploi ne se crée qu'à partir d'une fiche validée."
+
+msgid "Job positions without a job description"
+msgstr "Postes sans fiche"
+
+msgid "Validated on"
+msgstr "Validée le"
+
+msgid "Superior"
+msgstr "Supérieur"
+
+msgid "Not filled in."
+msgstr "Non renseigné."
+
+msgid "Export as PDF"
+msgstr "Exporter en PDF"
+
+msgid "Edit"
+msgstr "Modifier"
+
+msgid "Open the draft of the next version"
+msgstr "Ouvrir le brouillon de la version suivante"
+
+msgid "New version"
+msgstr "Nouvelle version"
+
+msgid "Duplicate"
+msgstr "Dupliquer"
+
+msgid "Create a job offer"
+msgstr "Créer une offre d'emploi"
+
+msgid "Validate"
+msgstr "Valider"
+
+msgid "Archive this job description?"
+msgstr "Archiver cette fiche de poste ?"
+
+msgid "Archive"
+msgstr "Archiver"
+
+msgid "No job position attached."
+msgstr "Aucun poste rattaché."
+
+msgid "Employees in these job positions"
+msgstr "Agents qui occupent ces postes"
+
+msgid "No employee."
+msgstr "Aucun agent."
+
+msgid "History"
+msgstr "Historique"
+
+msgid "by"
+msgstr "par"
+
+msgid "Date"
+msgstr "Date"
+
+msgid "User"
+msgstr "Utilisateur"
+
+msgid "Action"
+msgstr "Action"
+
+msgid "Changed fields"
+msgstr "Champs modifiés"
+
+msgid "Cancel"
+msgstr "Annuler"
+
+msgid "Save"
+msgstr "Enregistrer"
+
+msgid "New job description"
+msgstr "Nouvelle fiche de poste"
+
+msgid "Search"
+msgstr "Rechercher"
+
+msgid "Not archived"
+msgstr "Non archivées"
+
+msgid "All departments"
+msgstr "Tous les départements"
+
+msgid "Filter"
+msgstr "Filtrer"
+
+msgid "Employees"
+msgstr "Agents"
+
+msgid "No job description found."
+msgstr "Aucune fiche de poste trouvée."
+
+msgid "No job description for this job position."
+msgstr "Aucune fiche de poste pour ce poste."
+
+msgid "No job description: this employee has no job position."
+msgstr "Aucune fiche de poste : cet agent n'a pas de poste."
+
+msgid "The employee (name, date, signature)"
+msgstr "L'agent (nom, date, signature)"
+
+msgid "The employer (name, date, signature)"
+msgstr "L'employeur (nom, date, signature)"
+
+msgid "Department"
+msgstr "Département"
+
+msgid "Job position"
+msgstr "Poste"
+
+msgid "Every job position has a job description."
+msgstr "Tous les postes ont une fiche de poste."
+
+msgid "Job description saved."
+msgstr "Fiche de poste enregistrée."
+
+msgid ""
+"A validated job description is not edited directly: create a new version."
+msgstr ""
+"Une fiche validée ne se modifie pas directement : créez une nouvelle "
+"version."
+
+msgid "Edit job description"
+msgstr "Modifier la fiche de poste"
+
+msgid "New version created as a draft."
+msgstr "Nouvelle version créée en brouillon."
+
+msgid "Job description duplicated as a draft."
+msgstr "Fiche dupliquée en brouillon."
+
+msgid "Job description validated."
+msgstr "Fiche de poste validée."
+
+msgid "Job description archived."
+msgstr "Fiche de poste archivée."
+
+#, python-format
+msgid ""
+"Unpublished job offer “%(titre)s” created: complete it in Recruitment, then "
+"publish it."
+msgstr ""
+"Offre d'emploi « %(titre)s » créée, non publiée : complétez-la dans le "
+"Recrutement, puis publiez-la."
+
+msgid "The PDF could not be generated."
+msgstr "Le PDF n'a pas pu être généré."

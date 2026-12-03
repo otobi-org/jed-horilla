@@ -1,0 +1,32 @@
+{% extends "index.html" %}
+{% load i18n %}
+{% block content %}
+<div class="oh-wrapper" style="padding:1.5rem">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem">
+        <h2 style="margin:0">{% trans "Job positions without a job description" %}</h2>
+        <a class="oh-btn oh-btn--light" href="{% url 'jed-fiches-poste-liste' %}">{% trans "Job descriptions" %}</a>
+    </div>
+    <div class="oh-card" style="overflow-x:auto">
+        <table class="oh-table" style="width:100%">
+            <thead>
+                <tr>
+                    <th style="text-align:left;padding:.5rem">{% trans "Department" %}</th>
+                    <th style="text-align:left;padding:.5rem">{% trans "Job position" %}</th>
+                    <th style="text-align:right;padding:.5rem">{% trans "Employees" %}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for poste in postes %}
+                    <tr>
+                        <td style="padding:.5rem">{{ poste.department_id.department }}</td>
+                        <td style="padding:.5rem">{{ poste.job_position }}</td>
+                        <td style="padding:.5rem;text-align:right">{{ poste.filled_count }}</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="3" style="padding:1rem;color:#888">{% trans "Every job position has a job description." %}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

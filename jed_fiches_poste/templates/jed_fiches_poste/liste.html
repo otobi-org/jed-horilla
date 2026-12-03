@@ -1,0 +1,53 @@
+{% extends "index.html" %}
+{% load i18n %}
+{% block content %}
+<div class="oh-wrapper" style="padding:1.5rem">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem;margin-bottom:1rem">
+        <h2 style="margin:0">{% trans "Job descriptions" %}</h2>
+        <div style="display:flex;gap:.5rem">
+            {% if peut_tout_voir %}<a class="oh-btn oh-btn--light" href="{% url 'jed-fiches-poste-sans-fiche' %}">{% trans "Job positions without a job description" %}</a>{% endif %}
+            {% if peut_ajouter %}<a class="oh-btn oh-btn--secondary" href="{% url 'jed-fiches-poste-creer' %}">{% trans "New job description" %}</a>{% endif %}
+        </div>
+    </div>
+    <form method="get" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem">
+        <input class="oh-input" type="search" name="q" value="{{ recherche }}" placeholder="{% trans 'Search' %}" style="max-width:16rem">
+        <select class="oh-select" name="statut" style="max-width:12rem">
+            <option value="">{% trans "Not archived" %}</option>
+            {% for code, libelle in statuts %}<option value="{{ code }}" {% if code == statut %}selected{% endif %}>{{ libelle }}</option>{% endfor %}
+        </select>
+        <select class="oh-select" name="departement" style="max-width:16rem">
+            <option value="">{% trans "All departments" %}</option>
+            {% for d in departements %}<option value="{{ d.pk }}" {% if d.pk|stringformat:"s" == departement %}selected{% endif %}>{{ d.department }}</option>{% endfor %}
+        </select>
+        <button class="oh-btn oh-btn--light" type="submit">{% trans "Filter" %}</button>
+    </form>
+    <div class="oh-card" style="overflow-x:auto">
+        <table class="oh-table" style="width:100%">
+            <thead>
+                <tr>
+                    <th style="text-align:left;padding:.5rem">{% trans "Reference" %}</th>
+                    <th style="text-align:left;padding:.5rem">{% trans "Job title" %}</th>
+                    <th style="text-align:left;padding:.5rem">{% trans "Status" %}</th>
+                    <th style="text-align:right;padding:.5rem">{% trans "Version" %}</th>
+                    <th style="text-align:right;padding:.5rem">{% trans "Job positions" %}</th>
+                    <th style="text-align:right;padding:.5rem">{% trans "Employees" %}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for ligne in lignes %}
+                    <tr>
+                        <td style="padding:.5rem"><a href="{{ ligne.fiche.get_absolute_url }}">{{ ligne.fiche.reference }}</a></td>
+                        <td style="padding:.5rem"><a href="{{ ligne.fiche.get_absolute_url }}">{{ ligne.fiche.intitule }}</a></td>
+                        <td style="padding:.5rem">{{ ligne.fiche.get_statut_display }}</td>
+                        <td style="padding:.5rem;text-align:right">{{ ligne.fiche.version }}</td>
+                        <td style="padding:.5rem;text-align:right">{{ ligne.nb_postes }}</td>
+                        <td style="padding:.5rem;text-align:right">{{ ligne.nb_agents }}</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="6" style="padding:1rem;color:#888">{% trans "No job description found." %}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

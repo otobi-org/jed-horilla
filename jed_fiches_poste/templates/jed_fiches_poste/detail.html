@@ -1,0 +1,103 @@
+{% extends "index.html" %}
+{% load i18n %}
+{% block content %}
+<div class="oh-wrapper" style="padding:1.5rem">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem;margin-bottom:1rem">
+        <a href="{% url 'jed-fiches-poste-liste' %}">← {% trans "Job descriptions" %}</a>
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap">
+            <a class="oh-btn oh-btn--light" href="{% url 'jed-fiches-poste-pdf' fiche.pk %}">{% trans "Export as PDF" %}</a>
+            {% if peut_modifier and fiche.statut == "brouillon" %}
+                <a class="oh-btn oh-btn--light" href="{% url 'jed-fiches-poste-modifier' fiche.pk %}">{% trans "Edit" %}</a>
+            {% endif %}
+            {% if peut_modifier and fiche.statut == "validee" %}
+                {% if revision %}
+                    <a class="oh-btn oh-btn--light" href="{{ revision.get_absolute_url }}">{% trans "Open the draft of the next version" %}</a>
+                {% else %}
+                    <form method="post" action="{% url 'jed-fiches-poste-reviser' fiche.pk %}">{% csrf_token %}
+                        <button class="oh-btn oh-btn--light" type="submit">{% trans "New version" %}</button></form>
+                {% endif %}
+            {% endif %}
+            {% if peut_ajouter %}
+                <form method="post" action="{% url 'jed-fiches-poste-dupliquer' fiche.pk %}">{% csrf_token %}
+                    <button class="oh-btn oh-btn--light" type="submit">{% trans "Duplicate" %}</button></form>
+            {% endif %}
+            {% if peut_creer_offre and fiche.statut == "validee" %}
+                <form method="post" action="{% url 'jed-fiches-poste-offre' fiche.pk %}">{% csrf_token %}
+                    <button class="oh-btn oh-btn--light" type="submit">{% trans "Create a job offer" %}</button></form>
+            {% endif %}
+            {% if peut_valider and fiche.statut == "brouillon" %}
+                <form method="post" action="{% url 'jed-fiches-poste-valider' fiche.pk %}">{% csrf_token %}
+                    <button class="oh-btn oh-btn--secondary" type="submit">{% trans "Validate" %}</button></form>
+            {% endif %}
+            {% if peut_valider and fiche.statut != "archivee" %}
+                <form method="post" action="{% url 'jed-fiches-poste-archiver' fiche.pk %}" onsubmit="return confirm('{% trans "Archive this job description?" %}')">{% csrf_token %}
+                    <button class="oh-btn oh-btn--danger" type="submit">{% trans "Archive" %}</button></form>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="oh-card" style="padding:1.25rem;margin-bottom:1rem">
+        {% include "jed_fiches_poste/_rubriques.html" %}
+        {% if fiche.fichier_source %}
+            <p><a href="{{ fiche.fichier_source.url }}">{% trans "Source file" %}</a></p>
+        {% endif %}
+    </div>
+
+    <div class="oh-card" style="padding:1.25rem;margin-bottom:1rem">
+        <h4 style="margin-top:0">{% trans "Job positions" %}</h4>
+        <ul>
+            {% for poste in postes %}<li>{{ poste.department_id.department }} : {{ poste.job_position }}</li>
+            {% empty %}<li style="color:#888">{% trans "No job position attached." %}</li>{% endfor %}
+        </ul>
+        {% if agents is not None %}
+            <h4>{% trans "Employees in these job positions" %} ({{ agents|length }})</h4>
+            <ul>
+                {% for agent in agents %}<li>{{ agent }}</li>
+                {% empty %}<li style="color:#888">{% trans "No employee." %}</li>{% endfor %}
+            </ul>
+        {% endif %}
+    </div>
+
+    {% if versions is not None %}
+        <div class="oh-card" style="padding:1.25rem;margin-bottom:1rem">
+            <h4 style="margin-top:0">{% trans "History" %}</h4>
+            <ul>
+                {% for v in versions %}
+                    <li>
+                        <a href="{{ v.get_absolute_url }}">{% trans "Version" %} {{ v.version }}</a> — {{ v.get_statut_display }}
+                        {% if v.date_validation %}· {% trans "Validated on" %} {{ v.date_validation|date:"d/m/Y" }}{% if v.validee_par %} {% trans "by" %} {{ v.validee_par }}{% endif %}{% endif %}
+                    </li>
+                {% endfor %}
+            </ul>
+            {% if journal %}
+                <table class="oh-table" style="width:100%">
+                    <thead><tr>
+                        <th style="text-align:left;padding:.25rem .5rem">{% trans "Date" %}</th>
+                        <th style="text-align:left;padding:.25rem .5rem">{% trans "User" %}</th>
+                        <th style="text-align:left;padding:.25rem .5rem">{% trans "Action" %}</th>
+                        <th style="text-align:left;padding:.25rem .5rem">{% trans "Changed fields" %}</th>
+                    </tr></thead>
+                    <tbody>
+                        {% for entree in journal %}
+                            <tr>
+                                <td style="padding:.25rem .5rem">{{ entree.date|date:"d/m/Y H:i" }}</td>
+                                <td style="padding:.25rem .5rem">{{ entree.auteur|default:"—" }}</td>
+                                <td style="padding:.25rem .5rem">{{ entree.action }}</td>
+                                <td style="padding:.25rem .5rem">{{ entree.champs }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            {% endif %}
+        </div>
+    {% endif %}
+
+    {% if fiche.contenu_integral and versions is not None %}
+        {% load basefilters %}
+        <details class="oh-card" style="padding:1.25rem">
+            <summary>{% trans "Full text" %}</summary>
+            <div>{{ fiche.contenu_integral|sanitize_html }}</div>
+        </details>
+    {% endif %}
+</div>
+{% endblock %}

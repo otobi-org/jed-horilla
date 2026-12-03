@@ -1,6 +1,6 @@
 """
 Réglages des tests rapides : mêmes réglages que jed_config.settings, sur une
-base SQLite jetable. La base de référence reste PostgreSQL : avant toute
+base SQLite en mémoire. La base de référence reste PostgreSQL : avant toute
 livraison, la suite est rejouée avec jed_config.settings.
 
     ./venv/bin/python manage.py test jed_fiches_poste --settings=jed_config.settings_tests
