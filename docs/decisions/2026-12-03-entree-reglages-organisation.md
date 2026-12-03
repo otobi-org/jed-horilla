@@ -1,6 +1,6 @@
 # Entrée « Fiches de poste » dans les réglages, rubrique « Organisation »
 
-3 décembre 2026. Demande du chef de projet. Statut : appliquée, à confirmer par le chef de projet pour ce qui touche la règle 1.
+3 décembre 2026. Demande du chef de projet. Statut : appliquée ; procédé accepté par le chef de projet le 3 décembre 2026 au regard de la règle 1.
 
 ## Décision
 
