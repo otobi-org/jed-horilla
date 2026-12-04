@@ -48,3 +48,10 @@ Vérifié : `test jed_conges leave` sous PostgreSQL : 263 tests, OK (1 ignoré :
 Reste : fusion dans `jedhr-20` et redémarrage, sur accord exprès. Défauts de l'API laissés ouverts : voir `docs/decisions/2026-12-04-refus-de-conge-par-l-api.md`.
 Questions : aucune nouvelle.
 Pour : le chef de projet.
+
+### 2026-12-04 — Claude Code — fusion et mise en service du refus par l'API (`jedhr-20`)
+Fait : sur accord du chef de projet, `lot-L3/refus-api` fusionnée dans `jedhr-20` ; `compilemessages`, `collectstatic`, redémarrage de `horilla-web` et `horilla-scheduler`. Aucune migration en attente.
+Vérifié : après fusion, `test jed_conges leave` sous PostgreSQL : 263 tests, OK (1 ignoré : cas 10 de la recette). Services actifs, page de connexion en 200, aucune erreur de démarrage dans les journaux des services (une seule erreur relevée : une requête extérieure sur l'adresse IP, refusée par `ALLOWED_HOSTS`, sans rapport avec la fusion). Non vérifié : un refus réel par l'API sur la base en service (aucun congé n'y est attribué).
+Reste : pousser `jedhr-20` sur origin. Attribution réelle des congés, à la date de démarrage voulue. Reprise des soldes. Signalement des défauts au projet Horilla. Défauts de l'API laissés ouverts : voir `docs/decisions/2026-12-04-refus-de-conge-par-l-api.md`.
+Questions : date de démarrage des congés dans Horilla (chef de projet, RH).
+Pour : le chef de projet.
