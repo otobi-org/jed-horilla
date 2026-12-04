@@ -59,6 +59,35 @@ class ParametrageTests(TestCase):
         self.assertEqual(annuel.carryforward_max, 72)
         self.assertEqual((annuel.exclude_holiday, annuel.exclude_company_leave), ("yes", "yes"))
 
+    def test_le_nombre_affiche_par_horilla_est_le_droit_du_type(self):
+        # Les écrans de Horilla affichent « count » ; le solde se calcule sur « total_days ».
+        # Pour un type limité, compté en jours, les deux doivent porter le même chiffre.
+        parametrer()
+        for code, droit in (("CA", 2), ("PF", 15), ("MAT", 98), ("REC", 0)):
+            conge = type_conge(code)
+            self.assertEqual(conge.period_in, "day", code)
+            self.assertEqual(conge.count, droit, code)
+            self.assertEqual(conge.count, conge.total_days, code)
+
+    def test_un_type_deja_charge_recoit_le_nombre_affiche_sans_forcer(self):
+        # État de la base chargée avant la correction : « count » à 1, et l'empreinte prise sur cet état.
+        from jed_conges.management.commands.jed_conges_parametrage import _empreinte, valeurs_du_type
+        from jed_conges import parametres
+
+        parametrer()
+        for lu in parametres.lire_types():
+            conge = type_conge(lu.code)
+            conge.count = 1.0
+            conge.save()
+            regle = RegleTypeConge.objects.get(type_conge=conge)
+            ElementParametre.objects.filter(genre=ElementParametre.TYPE, objet_id=conge.pk).update(
+                empreinte=_empreinte(conge, regle, valeurs_du_type(lu, parametres.OUVRABLES))
+            )
+        rapport = parametrer()
+        self.assertNotIn("non écrasé", rapport)
+        self.assertEqual(type_conge("PF").count, 15)
+        self.assertEqual(type_conge("MAT").count, 98)
+
     def test_la_permission_familiale_est_plafonnee_a_quinze_jours_par_an(self):
         parametrer()
         permission = type_conge("PF")

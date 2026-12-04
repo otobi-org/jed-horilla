@@ -81,6 +81,10 @@ def valeurs_du_type(lu, unite):
             valeurs.update(carryforward_type="carryforward", carryforward_max=lu.report_annees * droit)
     elif lu.periode == "an":
         valeurs.update(reset=True, reset_based="yearly", reset_month="1", reset_day="1")
+    if droit is not None:
+        # Les écrans de Horilla affichent « count » et en déduisent « total_days » ; le solde se calcule
+        # sur « total_days ». En jours, les deux portent le même chiffre.
+        valeurs["count"] = valeurs["total_days"]
     return valeurs
 
 
