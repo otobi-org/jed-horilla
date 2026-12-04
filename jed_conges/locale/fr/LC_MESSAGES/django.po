@@ -27,6 +27,12 @@ msgstr ""
 "Le niveau de validation précédent n'a pas encore validé cette demande de "
 "congé."
 
+#: circuit.py:132
+msgid "Decide on the pending cancellation request instead."
+msgstr ""
+"Une annulation est demandée pour ce congé : c'est elle qu'il faut d'abord "
+"accepter ou refuser."
+
 #: circuit.py:125
 msgid ""
 "Every approval level must validate this leave request before it is approved."
@@ -37,8 +43,8 @@ msgstr ""
 #: controles.py:63
 #, python-format
 msgid ""
-"This leave must be requested at least %(jours)s days before it starts. "
-"Please contact HR."
+"This leave must be requested at least %(jours)s days before it starts. Please"
+" contact HR."
 msgstr ""
 "Ce congé se demande au moins %(jours)s jours avant le départ. Adressez-vous "
 "aux RH."
@@ -48,8 +54,8 @@ msgid ""
 "The joining date of this employee is not recorded: the seniority cannot be "
 "checked. Please contact HR."
 msgstr ""
-"La date d'entrée de cet agent n'est pas renseignée : l'ancienneté ne peut "
-"pas être vérifiée. Adressez-vous aux RH."
+"La date d'entrée de cet agent n'est pas renseignée : l'ancienneté ne peut pas"
+" être vérifiée. Adressez-vous aux RH."
 
 #: controles.py:78
 #, python-format

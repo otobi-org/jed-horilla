@@ -316,3 +316,52 @@ class CircuitTests(TestCase):
         self.api(self.monde.chef, "/api/leave/request-bulk-action/", leave_request_id=[demande.pk])
         self.api(self.monde.rh, "/api/leave/request-bulk-action/", leave_request_id=[demande.pk])
         self.assertEqual(self.etat(demande), ("rejected", []))
+
+    # --- Refus par l'API : défaut du cœur corrigé à l'exécution ------------------
+
+    def test_un_refus_par_l_api_recredite_le_demandeur_pas_celui_qui_refuse(self):
+        avant = self.solde_de_depart()
+        solde_rh = attribuer(self.monde.rh, "CA")
+        avant_rh = solde_rh.available_days + solde_rh.carryforward_days
+        demande = self.demande(self.monde.agent, "CA", jours=3)
+        self.approuver(self.monde.chef, demande)
+        self.approuver(self.monde.rh, demande)
+        self.assertEqual(self.debit(avant), 3)
+        self.assertEqual(self.api(self.monde.rh, f"/api/leave/reject/{demande.pk}/"), 200)
+        self.assertEqual(self.etat(demande), ("rejected", []))
+        self.assertEqual(self.debit(avant), 0)
+        solde_rh.refresh_from_db()
+        self.assertEqual(solde_rh.available_days + solde_rh.carryforward_days, avant_rh)
+
+    def test_un_refus_par_l_api_passe_quand_celui_qui_refuse_n_a_pas_ce_type(self):
+        from leave.models import AvailableLeave
+
+        demande = self.demande(self.monde.agent, "CA", jours=3)
+        AvailableLeave.objects.filter(employee_id=self.monde.chef, leave_type_id=type_conge("CA")).delete()
+        self.assertEqual(self.api(self.monde.chef, f"/api/leave/reject/{demande.pk}/"), 200)
+        self.assertEqual(self.etat(demande)[0], "rejected")
+
+    def test_le_lot_de_l_api_ne_redebite_pas_un_conge_dont_l_annulation_est_demandee(self):
+        from leave.methods import decide_leave_cancellation, request_leave_cancellation
+
+        avant = self.solde_de_depart()
+        demande = self.demande(self.monde.agent, "CA", jours=3)
+        self.approuver(self.monde.chef, demande)
+        self.approuver(self.monde.rh, demande)
+        request_leave_cancellation(demande.pk, "Empêchement", self.monde.agent)
+        self.assertEqual(self.etat(demande)[0], "cancel_requested")
+        self.api(self.monde.rh, "/api/leave/request-bulk-action/", leave_request_id=[demande.pk])
+        self.assertEqual(self.etat(demande)[0], "cancel_requested")
+        self.assertEqual(self.debit(avant), 3)
+        # L'annulation se décide toujours par son propre chemin, dans les deux sens.
+        decide_leave_cancellation(demande.pk, False, self.monde.rh)
+        self.assertEqual(self.etat(demande)[0], "approved")
+        self.assertEqual(self.debit(avant), 3)
+
+    def test_le_correctif_du_coeur_ne_s_applique_qu_une_fois(self):
+        from horilla_api.api_views.leave.views import LeaveRequestRejectAPIView
+        from jed_conges import correctif_coeur
+
+        en_place = LeaveRequestRejectAPIView.leave_calculation
+        correctif_coeur.appliquer()
+        self.assertIs(LeaveRequestRejectAPIView.leave_calculation, en_place)

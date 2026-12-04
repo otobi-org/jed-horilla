@@ -41,3 +41,10 @@ Vérifié : second passage des deux commandes : 0 création, 42 jours fériés e
 Reste : attribution réelle, sur accord exprès et à la date de démarrage voulue (le congé annuel crédite un mois dès l'attribution). Droit du titulaire RH à valider (groupe RH). Défaut du cœur sur le refus par l'API. Reprise des soldes.
 Questions : date de démarrage des congés dans Horilla (chef de projet, RH).
 Pour : le chef de projet.
+
+### 2026-12-04 — Claude Code — droit du titulaire RH et refus par l'API (`lot-L3/refus-api`)
+Fait : sur demande du chef de projet. (1) Dans la base en service, le titulaire du poste « Responsable ressources humaines » est placé dans le groupe « Leave Manager » de Horilla pour la société (choix du chef de projet ; le groupe « RH » de JED n'a aucun droit sur les congés). (2) Correctif à l'exécution : le refus d'un congé par l'API recrédite le demandeur (`jed_conges/correctif_coeur.py`). (3) Relevé par la relecture et traité : le lot de l'API ne redébite plus un congé dont l'annulation est demandée.
+Vérifié : `test jed_conges leave` sous PostgreSQL : 263 tests, OK (1 ignoré : cas 10 de la recette). L'essai à blanc de `jed_conges_parametrage` ne signale plus de droit manquant. Relecture de jed-relecteur : aucun bloquant sur le correctif ; une phrase fausse de la décision corrigée.
+Reste : fusion dans `jedhr-20` et redémarrage, sur accord exprès. Défauts de l'API laissés ouverts : voir `docs/decisions/2026-12-04-refus-de-conge-par-l-api.md`.
+Questions : aucune nouvelle.
+Pour : le chef de projet.

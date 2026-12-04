@@ -15,6 +15,7 @@ from django.utils.translation import gettext as _
 
 from employee.models import Employee
 from jed_conges.controles import situation
+from jed_conges.middleware import approbation_en_lot_par_l_api
 from jed_conges.models import RegleTypeConge
 from jed_fiches_poste.models import tout
 from leave.models import LeaveRequest, LeaveRequestConditionApproval
@@ -123,7 +124,13 @@ def refuser_une_cloture_prematuree(sender, instance, raw=False, **_kwargs):
     """
     if raw or not instance.pk or instance.status != "approved":
         return
-    if sender._base_manager.filter(pk=instance.pk, status__in=("approved", "cancel_requested")).exists():
+    avant = sender._base_manager.filter(pk=instance.pk).values_list("status", flat=True).first()
+    if avant == "cancel_requested" and approbation_en_lot_par_l_api.get():
+        # Le lot de l'API « approuverait » de nouveau un congé dont l'annulation
+        # est demandée, et débiterait le solde une seconde fois. Horilla le
+        # refuse sur ses autres chemins : l'annulation se décide d'abord.
+        raise PermissionDenied(_("Decide on the pending cancellation request instead."))
+    if avant in ("approved", "cancel_requested"):
         return  # déjà approuvée (ou annulation refusée) : rien ne change
     if not RegleTypeConge.objects.filter(type_conge_id=instance.leave_type_id_id).exists():
         return
