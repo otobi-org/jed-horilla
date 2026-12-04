@@ -34,3 +34,10 @@ Vérifié : services actifs, page de connexion en 200. Signalé par l'essai à b
 Reste : imports réels (jours fériés, paramétrage, attribution), sur accord exprès. L'essai à blanc de `jed_conges_attribution` n'est possible qu'après le paramétrage réel. Pousser `jedhr-20` sur origin.
 Questions : réponses du chef de projet — l'API de Horilla est utilisée à JED : le défaut du cœur sur le refus par l'API (solde recrédité à celui qui refuse) est à traiter avant l'ouverture des congés aux agents ; la date d'appréciation de l'ancienneté est à demander aux RH, avec D1 à D7.
 Pour : le chef de projet.
+
+### 2026-12-04 — Claude Code — imports réels (`jedhr-20`)
+Fait : sur accord du chef de projet, sur la base en service : `jed_jours_feries` (42 jours fériés créés, dont 10 dates estimées) et `jed_conges_parametrage` (10 types de congé, dimanche en repos hebdomadaire, 4 lignes de barème).
+Vérifié : second passage des deux commandes : 0 création, 42 jours fériés et 10 types inchangés. Essai à blanc de `jed_conges_attribution` au 04/12/2026 : 1 100 attributions à créer pour 120 permanents et 3 stagiaires ; congé annuel et permission familiale pour 104 permanents ; 16 permanents sans date d'entrée ; 61 agents hors champ (60 vacataires, 1 sans type d'emploi).
+Reste : attribution réelle, sur accord exprès et à la date de démarrage voulue (le congé annuel crédite un mois dès l'attribution). Droit du titulaire RH à valider (groupe RH). Défaut du cœur sur le refus par l'API. Reprise des soldes.
+Questions : date de démarrage des congés dans Horilla (chef de projet, RH).
+Pour : le chef de projet.
