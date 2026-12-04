@@ -90,7 +90,7 @@ Après un changement de réglage : rejouer `jed_conges_parametrage`, puis `jed_c
 - Un changement de responsable hiérarchique, ou un jour férié ajouté qui fait franchir le seuil D5, refait le circuit au prochain enregistrement de la demande et annule les validations données, sans prévenir les valideurs.
 - Une demande refusée ne se ré-approuve que par un administrateur ; sinon l'agent en dépose une nouvelle.
 - Dans les vues de décision mises en transaction, une erreur inattendue donne une page d'erreur au lieu de la redirection avec message de Horilla.
-- Défaut du cœur, hors de ce lot : le refus par l'API (`PUT /api/leave/reject/`) recrédite le solde de celui qui refuse, pas celui du demandeur (`horilla_api/api_views/leave/views.py`). À signaler en amont ; à trancher : fermer les routes de décision de l'API si JED ne l'utilise pas.
+- Refus par l'API : le cœur recréditait le solde de celui qui refuse. Corrigé à l'exécution par `jed_conges/correctif_coeur.py` (`docs/decisions/2026-12-04-refus-de-conge-par-l-api.md`).
 - Deux validations simultanées de la même demande ne sont pas verrouillées (comme dans Horilla).
 - Le contrôle annuel compte aussi « moins de 6 jours » pour un agent entré en cours d'année.
 - Une valeur non numérique pour `JED_CONGES_DELAI_DEMANDE` ou `JED_CONGES_SEUIL_DIRECTEUR` dans `.env` empêche l'application de démarrer.
