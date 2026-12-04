@@ -340,3 +340,28 @@ class CircuitTests(TestCase):
         AvailableLeave.objects.filter(employee_id=self.monde.chef, leave_type_id=type_conge("CA")).delete()
         self.assertEqual(self.api(self.monde.chef, f"/api/leave/reject/{demande.pk}/"), 200)
         self.assertEqual(self.etat(demande)[0], "rejected")
+
+    def test_le_lot_de_l_api_ne_redebite_pas_un_conge_dont_l_annulation_est_demandee(self):
+        from leave.methods import decide_leave_cancellation, request_leave_cancellation
+
+        avant = self.solde_de_depart()
+        demande = self.demande(self.monde.agent, "CA", jours=3)
+        self.approuver(self.monde.chef, demande)
+        self.approuver(self.monde.rh, demande)
+        request_leave_cancellation(demande.pk, "Empêchement", self.monde.agent)
+        self.assertEqual(self.etat(demande)[0], "cancel_requested")
+        self.api(self.monde.rh, "/api/leave/request-bulk-action/", leave_request_id=[demande.pk])
+        self.assertEqual(self.etat(demande)[0], "cancel_requested")
+        self.assertEqual(self.debit(avant), 3)
+        # L'annulation se décide toujours par son propre chemin, dans les deux sens.
+        decide_leave_cancellation(demande.pk, False, self.monde.rh)
+        self.assertEqual(self.etat(demande)[0], "approved")
+        self.assertEqual(self.debit(avant), 3)
+
+    def test_le_correctif_du_coeur_ne_s_applique_qu_une_fois(self):
+        from horilla_api.api_views.leave.views import LeaveRequestRejectAPIView
+        from jed_conges import correctif_coeur
+
+        en_place = LeaveRequestRejectAPIView.leave_calculation
+        correctif_coeur.appliquer()
+        self.assertIs(LeaveRequestRejectAPIView.leave_calculation, en_place)

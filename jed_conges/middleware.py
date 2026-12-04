@@ -9,7 +9,14 @@ dernier niveau), tout ce que la vue a déjà écrit doit être annulé : sans
 cela, un solde resterait débité pour une demande non approuvée.
 """
 
+from contextvars import ContextVar
+
 from django.db import transaction
+
+# Vrai pendant l'approbation en lot de l'API, qui approuve sans regarder ni les
+# niveaux de validation ni une annulation en attente (jed_conges/circuit.py s'en sert).
+approbation_en_lot_par_l_api = ContextVar("jed_conges_approbation_en_lot_par_l_api", default=False)
+LOT_DE_L_API = ("horilla_api.api_views.leave.views", "LeaveRequestBulkApproveDeleteAPIview")
 
 VUES = {
     ("leave.views", "leave_request_approve"),
@@ -36,8 +43,13 @@ class DecisionsDeCongeEnTransaction:
         # Une exception annule la transaction. Les vues de Horilla et l'API
         # transforment souvent l'exception en réponse d'erreur : une réponse
         # d'erreur annule donc aussi ce que la vue a écrit.
-        with transaction.atomic():
-            reponse = view_func(request, *view_args, **view_kwargs)
-            if reponse.status_code >= 400:
-                transaction.set_rollback(True)
+        cle = (cible.__module__, cible.__name__)
+        jeton = approbation_en_lot_par_l_api.set(cle == LOT_DE_L_API and request.method == "PUT")
+        try:
+            with transaction.atomic():
+                reponse = view_func(request, *view_args, **view_kwargs)
+                if reponse.status_code >= 400:
+                    transaction.set_rollback(True)
+        finally:
+            approbation_en_lot_par_l_api.reset(jeton)
         return reponse
