@@ -62,3 +62,18 @@ Vérifié : `test jed_conges leave` sous PostgreSQL : 265 tests, OK (1 ignoré).
 Reste : les six types sans plafond affichent toujours « 1 » (Horilla n'affiche pas « illimité » sur cet écran) : valeur à convenir ou retouche du cœur, à trancher par le chef de projet. Le congé annuel affiche 2 (crédit mensuel), pas 24 : à expliquer dans le guide des RH. Attribution réelle : le chef de projet attend la date de démarrage donnée par les RH ; d'ici là le formulaire de demande ne propose aucun type.
 Questions : date de démarrage des congés (RH) ; affichage des types sans plafond (chef de projet).
 Pour : le chef de projet.
+
+### 2026-12-09 — Claude Code — Règles de congés : démarrage au 1er janvier 2027 et reliquats
+Fait : `data/referentiels/regles-conges-horilla.md` mis à jour d'après la version transmise par le chef de projet (décision du 9 décembre 2026) : mention du démarrage en tête, type « Reliquat antérieur à 2027 » (section 3), section 8 réécrite, cas de recette 10 remplacé et cas 11 ajouté. Le document des jours fériés transmis le même jour est identique à celui du dépôt, hors la sous-section « Adaptations pour Horilla » ajoutée ici le 3 décembre : il n'est pas modifié.
+Vérifié : comparaison section par section des deux documents. Aucun code ni paramètre modifié, aucun test lancé.
+Reste (aucun de ces points n'est fait) :
+- `data/parametres/conges-types.csv` : ajouter le type « Reliquat antérieur à 2027 » ; le congé annuel est aujourd'hui réservé aux agents dont la date d'entrée est connue (`date_entree=oui`), ce que la section 8, point 6, contredit.
+- Cas 11 (0 jour au 1er janvier 2027, 2 jours au 31 janvier) : `jed_conges_attribution` donne aujourd'hui le droit du mois dès l'attribution, et le plan prévoit un crédit le 1er de chaque mois. À vérifier par un test avant de conclure ; non vérifié à ce jour.
+- Cas 10 : le test sauté de `jed_conges/tests/test_recette.py` (ancienne reprise des soldes) est à réécrire pour le reliquat.
+- Saisie des reliquats par les RH avec date, auteur et pièce de validation.
+Questions, pour le chef de projet :
+1. « Consommé avant le congé annuel » : Horilla ne fixe aucun ordre entre deux types. Faut-il refuser une demande de congé annuel tant qu'il reste du reliquat, ou seulement la signaler aux RH ?
+2. Plafond de report de 3 ans du reliquat : le reliquat non pris s'éteint-il à une date (laquelle), ou est-ce un simple contrôle annuel ?
+3. Le reliquat suit-il le délai de demande de 15 jours (D4) et le seuil de 10 jours du Directeur exécutif (D5), comme le congé annuel ?
+4. Une attribution des congés a-t-elle déjà été lancée sur la base en service ? Si oui, les soldes existants sont à remettre à zéro avant le 1er janvier 2027, par une opération à décider.
+Pour : jed-architecte (mise à jour de `docs/lots/L3/plan.md`), puis jed-testeur, une fois les questions tranchées.
