@@ -1,6 +1,5 @@
 """Les cas de recette de la section 10 de data/referentiels/regles-conges-horilla.md."""
 
-import unittest
 from datetime import date, timedelta
 
 from dateutil.relativedelta import relativedelta
@@ -15,9 +14,10 @@ from leave.models import AvailableLeave
 
 
 def laisser_passer_les_mois(code, annee, du_mois, au_mois=12):
-    """Rejoue la tâche de remise à zéro de Horilla le 1er de chaque mois."""
+    """Rejoue la tâche d'acquisition de Horilla le dernier jour de chaque mois."""
     for mois in range(du_mois, au_mois + 1):
-        run_missed_resets(type_conge(code), "Acquisition mensuelle", "Expiration", today_date=date(annee, mois, 1))
+        dernier_jour = date(annee, mois, 1) + relativedelta(day=31)
+        run_missed_resets(type_conge(code), "Acquisition mensuelle", "Expiration", today_date=dernier_jour)
 
 
 def codes_de_refus(erreur):
@@ -53,8 +53,8 @@ class CasDeRecetteTests(TestCase):
         nouveau = self.monde.employe("Nouveau", entree=date(2027, 3, 1))
         commande("jed_conges_attribution", "--date", "2027-03-01")
         solde = AvailableLeave.objects.get(employee_id=nouveau, leave_type_id=type_conge("CA"))
-        self.assertEqual(solde.total_leave_days, 2)
-        laisser_passer_les_mois("CA", 2027, du_mois=4)
+        self.assertEqual(solde.total_leave_days, 0)  # crédité en fin de mois, après le mois de service
+        laisser_passer_les_mois("CA", 2027, du_mois=3)
         solde.refresh_from_db()
         self.assertEqual(solde.total_leave_days, 20)  # 10 mois × 2
         self.assertGreater(solde.reset_date, date(2027, 12, 31))
@@ -95,7 +95,7 @@ class CasDeRecetteTests(TestCase):
         ancien = self.monde.employe("Ancien", entree=date(2011, 1, 1))
         commande("jed_conges_attribution", "--date", "2027-01-01")
         commande("jed_conges_majorations", "--au", "2027-01-01")
-        laisser_passer_les_mois("CA", 2027, du_mois=2)
+        laisser_passer_les_mois("CA", 2027, du_mois=1)
         solde = AvailableLeave.objects.get(employee_id=ancien, leave_type_id=type_conge("CA"))
         self.assertEqual(solde.total_leave_days, 26)  # 24 + 2
 
@@ -160,6 +160,5 @@ class CasDeRecetteTests(TestCase):
         commande("jed_conges_attribution")
         self.assertFalse(AvailableLeave.objects.filter(employee_id=prestataire).exists())
 
-    @unittest.skip("La reprise des soldes n'est pas dans ce lot : elle attend le fichier validé par les RH.")
-    def test_cas_10_le_solde_repris_est_celui_valide_par_les_rh(self):
-        pass
+    # Cas 10 (reliquat antérieur à 2027) et cas 11 (compteur à zéro au 1er janvier 2027) :
+    # jed_conges/tests/test_demarrage.py.

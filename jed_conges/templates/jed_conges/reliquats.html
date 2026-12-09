@@ -1,0 +1,59 @@
+{% extends "index.html" %}
+{% load i18n %}
+{% block content %}
+<div class="oh-wrapper" style="padding:1.5rem;max-width:70rem">
+    <h2>{% trans "Carry-over before the start date" %}</h2>
+    {% if not regle %}
+        <p style="color:#b00020">{% trans "No leave type is set up for carry-over: run jed_conges_parametrage." %}</p>
+    {% else %}
+    <p style="color:#666">
+        {% blocktrans with type=regle.type_conge.name %}Leave type: {{ type }}. Each entry sets the remaining balance of one employee and keeps the author, the date, the values before and after, and the validated document.{% endblocktrans %}
+    </p>
+    <p>{% trans "Employees with an entry:" %} {{ agents_saisis }} — {% trans "Employees with days remaining:" %} {{ agents_avec_reliquat }}</p>
+    <form method="post" enctype="multipart/form-data" class="oh-card" style="padding:1.25rem;margin-bottom:1.5rem">
+        {% csrf_token %}
+        {% if formulaire.non_field_errors %}<div style="color:#b00020;margin-bottom:1rem">{{ formulaire.non_field_errors }}</div>{% endif %}
+        {% for champ in formulaire %}
+            <div style="margin-bottom:1rem">
+                <label class="oh-label" for="{{ champ.id_for_label }}">{{ champ.label }} *</label>
+                {{ champ }}
+                {% if champ.help_text %}<small style="color:#666;display:block">{{ champ.help_text }}</small>{% endif %}
+                {% if champ.errors %}<div style="color:#b00020">{{ champ.errors }}</div>{% endif %}
+            </div>
+        {% endfor %}
+        <div style="display:flex;justify-content:flex-end">
+            <button class="oh-btn oh-btn--secondary" type="submit">{% trans "Save" %}</button>
+        </div>
+    </form>
+    <h3>{% trans "History" %}</h3>
+    <div class="oh-card" style="padding:1rem;overflow-x:auto">
+        <table style="width:100%;border-collapse:collapse">
+            <thead>
+                <tr style="text-align:left;border-bottom:1px solid #ddd">
+                    <th style="padding:.4rem">{% trans "Entered on" %}</th>
+                    <th style="padding:.4rem">{% trans "Employee" %}</th>
+                    <th style="padding:.4rem">{% trans "Balance before" %}</th>
+                    <th style="padding:.4rem">{% trans "Balance after" %}</th>
+                    <th style="padding:.4rem">{% trans "Entered by" %}</th>
+                    <th style="padding:.4rem">{% trans "Document" %}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for saisie in saisies %}
+                <tr style="border-bottom:1px solid #eee">
+                    <td style="padding:.4rem">{{ saisie.saisi_le|date:"d/m/Y H:i" }}</td>
+                    <td style="padding:.4rem">{{ saisie.employe }}</td>
+                    <td style="padding:.4rem">{{ saisie.avant|floatformat:"-2" }}</td>
+                    <td style="padding:.4rem">{{ saisie.apres|floatformat:"-2" }}</td>
+                    <td style="padding:.4rem">{{ saisie.auteur.employee_get|default:saisie.auteur }}</td>
+                    <td style="padding:.4rem"><a href="{% url 'jed-conges-reliquat-piece' saisie.pk %}">{% trans "Download" %}</a></td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" style="padding:.6rem;color:#666">{% trans "No entry yet." %}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

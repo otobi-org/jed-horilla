@@ -21,7 +21,7 @@ def codes(employe):
     return set(RegleTypeConge.objects.filter(type_conge__in=types).values_list("code", flat=True))
 
 
-TOUS = {"CA", "PF", "MAL", "AT", "SYN", "ABS", "CSS", "VEU", "REC"}
+TOUS = {"CA", "REL", "PF", "MAL", "AT", "SYN", "ABS", "CSS", "VEU", "REC"}
 
 
 class AttributionTests(TestCase):
@@ -39,15 +39,16 @@ class AttributionTests(TestCase):
         attribuer_tout()
         self.assertEqual(codes(agente), TOUS | {"MAT"})
 
-    def test_le_solde_de_depart_est_le_droit_du_type(self):
+    def test_le_solde_de_depart_est_le_droit_du_type_sauf_acquisition_en_fin_de_mois(self):
         attribuer_tout()
         soldes = {
             code: AvailableLeave.objects.get(employee_id=self.monde.agent, leave_type_id=type_conge(code))
             for code in ("CA", "PF", "REC")
         }
-        self.assertEqual(soldes["CA"].available_days, 2)
+        # Congé annuel : crédité le dernier jour du mois, après le mois de service (section 8, cas 11).
+        self.assertEqual(soldes["CA"].available_days, 0)
         self.assertEqual(soldes["CA"].assigned_date, date(2027, 6, 1))
-        self.assertEqual(soldes["CA"].reset_date, date(2027, 7, 1))
+        self.assertEqual(soldes["CA"].reset_date, date(2027, 6, 30))
         self.assertEqual(soldes["PF"].available_days, 15)
         self.assertEqual(soldes["REC"].available_days, 0)
 
@@ -58,10 +59,11 @@ class AttributionTests(TestCase):
         self.assertEqual(codes(recent), TOUS - {"PF"})
         self.assertEqual(codes(confirme), TOUS)
 
-    def test_sans_date_d_entree_ni_conge_annuel_ni_permission(self):
+    def test_sans_date_d_entree_le_conge_annuel_mais_ni_reliquat_ni_permission(self):
+        # Section 8, point 6 : l'agent acquiert son congé annuel ; reliquat et majorations attendent la date.
         sans_date = self.monde.employe("Sansdate")
         rapport = attribuer_tout()
-        self.assertEqual(codes(sans_date), TOUS - {"CA", "PF"})
+        self.assertEqual(codes(sans_date), TOUS - {"REL", "PF"})
         self.assertIn("sans date d'entrée : 1", rapport)
 
     def test_un_vacataire_ne_recoit_rien(self):

@@ -19,6 +19,7 @@ MAJORATIONS = DOSSIER / "conges-majorations-anciennete.csv"
 OUVRABLES, OUVRES = "ouvrables", "ouvres"
 LONGUEUR_NOM = 30  # leave.LeaveType.name
 PERIODES = ("mois", "an", "evenement", "")
+DEBUT_MOIS, FIN_MOIS = "debut_mois", "fin_mois"
 
 
 class ParametresIncoherents(Exception):
@@ -46,6 +47,9 @@ class TypeLu:
     date_entree: bool
     jouissance_mois: int | None
     majorations: bool
+    acquisition: str
+    saisie_rh: bool
+    consomme_avant: str
 
     def droit(self, unite):
         return self.droit_ouvrables if unite == OUVRABLES else self.droit_ouvres
@@ -109,6 +113,9 @@ def lire_types(chemin=TYPES):
                 date_entree=_oui(ligne["date_entree"], resume),
                 jouissance_mois=_nombre(ligne["jouissance_mois"], resume, entier=True),
                 majorations=_oui(ligne["majorations"], resume),
+                acquisition=ligne["acquisition"],
+                saisie_rh=_oui(ligne["saisie_rh"], resume),
+                consomme_avant=ligne["consomme_avant"],
             )
         except KeyError as erreur:
             raise ParametresIncoherents(f"colonne absente de {Path(chemin).name} : {erreur}")
@@ -124,6 +131,16 @@ def lire_types(chemin=TYPES):
             raise ParametresIncoherents(f"un droit fixé demande une période, et inversement : {resume}")
         if lu.report_annees is not None and lu.periode != "mois":
             raise ParametresIncoherents(f"le report ne vaut que pour une acquisition mensuelle : {resume}")
+        if (lu.acquisition in (DEBUT_MOIS, FIN_MOIS)) != (lu.periode == "mois") or (
+            lu.acquisition not in ("", DEBUT_MOIS, FIN_MOIS)
+        ):
+            raise ParametresIncoherents(
+                f"acquisition : « {DEBUT_MOIS} » ou « {FIN_MOIS} » pour une période « mois », vide sinon : {resume}"
+            )
+        if lu.saisie_rh and (lu.periode != "evenement" or lu.droit_ouvrables or lu.droit_ouvres):
+            raise ParametresIncoherents(
+                f"un type saisi par les RH n'a ni droit ni remise à zéro (période « evenement », droit 0) : {resume}"
+            )
         types.append(lu)
     if not types:
         raise ParametresIncoherents(f"aucun type dans {Path(chemin).name}")
@@ -131,6 +148,12 @@ def lire_types(chemin=TYPES):
         valeurs = [getattr(lu, champ) for lu in types]
         if len(set(valeurs)) != len(valeurs):
             raise ParametresIncoherents(f"{champ} présent deux fois dans {Path(chemin).name}")
+    codes = {lu.code for lu in types}
+    for lu in types:
+        if lu.consomme_avant and (lu.consomme_avant not in codes or lu.consomme_avant == lu.code):
+            raise ParametresIncoherents(f"consomme_avant : code inconnu « {lu.consomme_avant} » : {lu.code}")
+    if sum(lu.saisie_rh for lu in types) > 1:
+        raise ParametresIncoherents("un seul type peut être saisi par les RH (reliquat)")
     return types
 
 
@@ -164,6 +187,8 @@ DECISIONS = (
     ("D7", "JED_CONGES_JUSTIFICATIF_MALADIE", ("ccni", "48h", "72h"), "délai pour justifier une maladie (contrôle des RH)"),
 )
 PROVISOIRES = (
+    ("JED_CONGES_DEMARRAGE", "date de démarrage des congés dans Horilla (décision du 9 décembre 2026)"),
+    ("JED_CONGES_GROUPE_RH", "groupe dont les membres saisissent les reliquats"),
     ("JED_CONGES_POSTE_RH", "poste qui tient le niveau « RH » du circuit"),
     ("JED_CONGES_POSTE_DIRECTEUR", "poste qui tient le niveau « Directeur exécutif »"),
     ("JED_CONGES_TYPES_EMPLOI_STAGIAIRES", "types d'emploi des stagiaires"),
@@ -172,6 +197,8 @@ PROVISOIRES = (
 
 
 def _texte(valeur):
+    if isinstance(valeur, date):
+        return f"{valeur:%d/%m/%Y}"
     return ", ".join(valeur) if isinstance(valeur, (list, tuple)) else str(valeur)
 
 
@@ -195,3 +222,8 @@ def rapport_des_decisions():
 
 def unite():
     return settings.JED_CONGES_UNITE
+
+
+def demarrage():
+    """La date de démarrage des congés dans Horilla : aucun droit ne court avant."""
+    return settings.JED_CONGES_DEMARRAGE

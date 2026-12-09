@@ -17,7 +17,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db.models import Sum
 
-from jed_conges.models import RegleTypeConge
+from jed_conges.models import RegleTypeConge, SaisieReliquat
 from jed_fiches_poste.models import tout
 from leave.models import AvailableLeave, LeaveRequest
 
@@ -67,6 +67,7 @@ class Command(BaseCommand):
                 )
             for solde in au_plafond:
                 detail.append(self._ligne(solde, conge, "solde au plafond de report", solde.carryforward_days))
+        detail += self._reliquats(ecrire)
         if export is not None:
             with export.open("w", encoding="utf-8", newline="") as fichier:
                 sortie = csv.writer(fichier, delimiter=";")
@@ -75,6 +76,45 @@ class Command(BaseCommand):
             ecrire(f"Détail par agent écrit hors du dépôt : {len(detail)} ligne(s).")
         else:
             ecrire("Détail par agent : relancer avec --export, vers un fichier hors du dépôt (pour les RH).")
+
+    def _reliquats(self, ecrire):
+        """
+        Reliquat saisi par les RH : jours restants, plafond de report du type
+        qu'il précède (contrôle sans extinction automatique), et soldes qui ne
+        correspondent à aucune saisie (écrits par un import ou par l'API).
+        """
+        detail = []
+        for regle in RegleTypeConge.objects.filter(saisie_rh=True).select_related("type_conge"):
+            conge = regle.type_conge
+            soldes = [
+                solde
+                for solde in tout(AvailableLeave)
+                .filter(leave_type_id=conge, employee_id__is_active=True)
+                .select_related("employee_id")
+                if solde.total_leave_days > 0
+            ]
+            ecrire(f"Agents avec un reliquat restant : {len(soldes)}")
+            suivant = RegleTypeConge.objects.filter(code=regle.consomme_avant).select_related("type_conge").first()
+            plafond = None
+            if suivant is not None and suivant.type_conge.carryforward_type != "no carryforward":
+                plafond = suivant.type_conge.carryforward_max
+            if plafond is not None:
+                au_dessus = [solde for solde in soldes if solde.total_leave_days > plafond]
+                ecrire(f"Reliquats au-dessus du plafond de report ({plafond:g} jours) : {len(au_dessus)}")
+                for solde in au_dessus:
+                    detail.append(self._ligne(solde, conge, "reliquat au-dessus du plafond de report", solde.total_leave_days))
+            dernieres = {}
+            for saisie in SaisieReliquat.objects.filter(type_conge=conge).order_by("saisi_le", "pk"):
+                dernieres[saisie.employe_id] = saisie.apres
+            sans_saisie = [
+                solde
+                for solde in soldes
+                if solde.employee_id_id not in dernieres or solde.total_leave_days > dernieres[solde.employee_id_id]
+            ]
+            ecrire(f"Reliquats qui ne correspondent à aucune saisie des RH : {len(sans_saisie)}")
+            for solde in sans_saisie:
+                detail.append(self._ligne(solde, conge, "reliquat sans saisie des RH", solde.total_leave_days))
+        return detail
 
     @staticmethod
     def _ligne(solde, conge, constat, jours):
