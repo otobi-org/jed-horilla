@@ -77,3 +77,24 @@ Questions, pour le chef de projet :
 3. Le reliquat suit-il le délai de demande de 15 jours (D4) et le seuil de 10 jours du Directeur exécutif (D5), comme le congé annuel ?
 4. Une attribution des congés a-t-elle déjà été lancée sur la base en service ? Si oui, les soldes existants sont à remettre à zéro avant le 1er janvier 2027, par une opération à décider.
 Pour : jed-architecte (mise à jour de `docs/lots/L3/plan.md`), puis jed-testeur, une fois les questions tranchées.
+
+### 2026-12-10 — Claude Code — démarrage au 1er janvier 2027 et reliquat : tests et relecture (`lot-L3/demarrage-2027`)
+Fait : le commit `4f8f4be00` du 9 décembre livre le crédit du congé annuel en fin de mois (compteur à zéro au démarrage), le type « Reliquat antérieur à 2027 », l'écran des RH `/conges/reliquats/` (pièce obligatoire, historique), le refus du congé annuel tant qu'il reste du reliquat, la migration `0002_reliquat_et_demarrage` et 27 tests (`jed_conges/tests/test_demarrage.py`) ; détail dans `docs/lots/L3/plan.md`. Relecture de jed-relecteur le 10 décembre : un point bloquant, corrigé — deux lignes de commentaire mal formées empêchaient la compilation de `jed_conges/locale/fr/LC_MESSAGES/django.po` (les écrans seraient restés en anglais après `compilemessages`).
+Vérifié : `test jed_conges leave --settings=jed_config.settings --keepdb` sous PostgreSQL : 293 tests, OK, aucun ignoré (lancé avant la correction du fichier de langue, qui ne touche aucun code). `msgfmt --check-format` sur le fichier corrigé : 71 messages traduits. Relecture : cœur intact, migration réversible, aucun test assoupli, aucune donnée réelle. Non vérifié : l'écran et le menu dans un navigateur ; la base en service (aucune requête) ; `compilemessages` de Django lui-même.
+Reste, relevé par la relecture et non corrigé (établi par lecture du code, non exécuté) :
+- Le solde de reliquat n'est protégé que dans le formulaire unitaire de Horilla : la mise à jour en lot, le champ « Add Available Days », la suppression d'un solde et l'approbation d'une demande d'allocation le contournent. La phrase de `docs/procedures/conges.md` (« ne se modifie pas par l'écran des soldes ») est fausse pour ces chemins. Le contrôle annuel ne signale ni une baisse ni une suppression.
+- Un reliquat saisi qui n'est pas multiple de 0,5 ne peut pas être soldé et bloque le congé annuel ; le serveur ne contrôle ni le pas ni un plafond.
+- Une attribution lancée le dernier jour d'un mois perd le crédit de ce mois ; la docstring de la commande et l'écart 11 du plan disent le contraire.
+- Pièce jointe sans contrôle de type ni de taille.
+- Deux saisies simultanées pour un agent sans solde de reliquat : erreur 500.
+- Historique à l'écran limité à 200 lignes, sans pagination.
+- Tests manquants : accès anonyme, envoi sans pièce par l'écran, février bissextile, seuil D5 sur une demande de reliquat, saisie à 0 après un reliquat positif.
+- Fusion dans `jedhr-20`, `migrate`, mise en service, paramétrage et attribution réels : sur accord exprès.
+Questions, pour le chef de projet :
+1. Faut-il bloquer les chemins de Horilla qui modifient ou suppriment un solde de reliquat, ou seulement les faire signaler par le contrôle ?
+2. Granularité du reliquat : demi-journée, ou autre ?
+3. Date de lancement des majorations d'ancienneté : lancées au 1er janvier 2027, elles donnent plus de 0 jour à un agent ancien, contre le cas 11.
+4. Une demande de reliquat peut-elle porter sur des dates antérieures au 1er janvier 2027 (décembre 2026 est encore suivi hors de Horilla) ?
+5. Un membre du groupe RH peut saisir son propre reliquat : faut-il un second regard ?
+6. Restent ouvertes : vacataires, circuit du veuvage, composition du groupe « RH », lecture du plafond de 3 ans (voir `docs/decisions/2026-12-09-demarrage-des-conges-et-reliquat.md`).
+Pour : le chef de projet (questions), puis jed-testeur et jed-dev-django pour les corrections retenues.

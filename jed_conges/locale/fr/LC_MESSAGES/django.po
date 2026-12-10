@@ -258,8 +258,6 @@ msgid "This employee is not entitled to leave (employment type)."
 msgstr "Cet agent n'a pas droit aux congés (type d'emploi)."
 
 #: reliquats.py:57
-#| "The joining date of this employee is not recorded: the seniority cannot "
-#| "be checked. Please contact HR."
 msgid ""
 "The joining date of this employee is not recorded: the carry-over waits for "
 "it."
