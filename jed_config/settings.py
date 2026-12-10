@@ -36,7 +36,7 @@ MIDDLEWARE += [
 ]
 
 # Applications JED qui ajoutent une entrée au menu latéral.
-SIDEBARS += [app for app in ["jed_fiches_poste"] if app not in SIDEBARS]
+SIDEBARS += [app for app in ["jed_fiches_poste", "jed_conges"] if app not in SIDEBARS]
 
 # --- Congés (lot L3) --------------------------------------------------------
 # Décisions D1 à D7 de data/referentiels/regles-conges-horilla.md (section 1).
@@ -79,6 +79,13 @@ JED_CONGES_POSTE_DIRECTEUR = _reglage("JED_CONGES_POSTE_DIRECTEUR", "Directeur e
 JED_CONGES_TYPES_EMPLOI_STAGIAIRES = [
     nom.strip() for nom in _reglage("JED_CONGES_TYPES_EMPLOI_STAGIAIRES", "Stagiaire").split(",") if nom.strip()
 ]
+# Démarrage des congés dans Horilla (décision du 9 décembre 2026, section 8 du
+# document) : aucune attribution n'est datée d'avant, les compteurs partent de là.
+import datetime as _datetime  # noqa: E402
+
+JED_CONGES_DEMARRAGE = _datetime.date.fromisoformat(_reglage("JED_CONGES_DEMARRAGE", "2027-01-01"))
+# Groupe dont les membres saisissent les reliquats antérieurs au démarrage.
+JED_CONGES_GROUPE_RH = _reglage("JED_CONGES_GROUPE_RH", "RH")
 # Fêtes à date fixe : « par_annee » (une ligne par année du document) ou
 # « recurrent » (une seule ligne, case « récurrent » de Horilla).
 JED_FERIES_DATES_FIXES = _reglage("JED_FERIES_DATES_FIXES", "par_annee")

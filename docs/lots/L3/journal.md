@@ -62,3 +62,39 @@ Vérifié : `test jed_conges leave` sous PostgreSQL : 265 tests, OK (1 ignoré).
 Reste : les six types sans plafond affichent toujours « 1 » (Horilla n'affiche pas « illimité » sur cet écran) : valeur à convenir ou retouche du cœur, à trancher par le chef de projet. Le congé annuel affiche 2 (crédit mensuel), pas 24 : à expliquer dans le guide des RH. Attribution réelle : le chef de projet attend la date de démarrage donnée par les RH ; d'ici là le formulaire de demande ne propose aucun type.
 Questions : date de démarrage des congés (RH) ; affichage des types sans plafond (chef de projet).
 Pour : le chef de projet.
+
+### 2026-12-09 — Claude Code — Règles de congés : démarrage au 1er janvier 2027 et reliquats
+Fait : `data/referentiels/regles-conges-horilla.md` mis à jour d'après la version transmise par le chef de projet (décision du 9 décembre 2026) : mention du démarrage en tête, type « Reliquat antérieur à 2027 » (section 3), section 8 réécrite, cas de recette 10 remplacé et cas 11 ajouté. Le document des jours fériés transmis le même jour est identique à celui du dépôt, hors la sous-section « Adaptations pour Horilla » ajoutée ici le 3 décembre : il n'est pas modifié.
+Vérifié : comparaison section par section des deux documents. Aucun code ni paramètre modifié, aucun test lancé.
+Reste (aucun de ces points n'est fait) :
+- `data/parametres/conges-types.csv` : ajouter le type « Reliquat antérieur à 2027 » ; le congé annuel est aujourd'hui réservé aux agents dont la date d'entrée est connue (`date_entree=oui`), ce que la section 8, point 6, contredit.
+- Cas 11 (0 jour au 1er janvier 2027, 2 jours au 31 janvier) : `jed_conges_attribution` donne aujourd'hui le droit du mois dès l'attribution, et le plan prévoit un crédit le 1er de chaque mois. À vérifier par un test avant de conclure ; non vérifié à ce jour.
+- Cas 10 : le test sauté de `jed_conges/tests/test_recette.py` (ancienne reprise des soldes) est à réécrire pour le reliquat.
+- Saisie des reliquats par les RH avec date, auteur et pièce de validation.
+Questions, pour le chef de projet :
+1. « Consommé avant le congé annuel » : Horilla ne fixe aucun ordre entre deux types. Faut-il refuser une demande de congé annuel tant qu'il reste du reliquat, ou seulement la signaler aux RH ?
+2. Plafond de report de 3 ans du reliquat : le reliquat non pris s'éteint-il à une date (laquelle), ou est-ce un simple contrôle annuel ?
+3. Le reliquat suit-il le délai de demande de 15 jours (D4) et le seuil de 10 jours du Directeur exécutif (D5), comme le congé annuel ?
+4. Une attribution des congés a-t-elle déjà été lancée sur la base en service ? Si oui, les soldes existants sont à remettre à zéro avant le 1er janvier 2027, par une opération à décider.
+Pour : jed-architecte (mise à jour de `docs/lots/L3/plan.md`), puis jed-testeur, une fois les questions tranchées.
+
+### 2026-12-10 — Claude Code — démarrage au 1er janvier 2027 et reliquat : tests et relecture (`lot-L3/demarrage-2027`)
+Fait : le commit `4f8f4be00` du 9 décembre livre le crédit du congé annuel en fin de mois (compteur à zéro au démarrage), le type « Reliquat antérieur à 2027 », l'écran des RH `/conges/reliquats/` (pièce obligatoire, historique), le refus du congé annuel tant qu'il reste du reliquat, la migration `0002_reliquat_et_demarrage` et 27 tests (`jed_conges/tests/test_demarrage.py`) ; détail dans `docs/lots/L3/plan.md`. Relecture de jed-relecteur le 10 décembre : un point bloquant, corrigé — deux lignes de commentaire mal formées empêchaient la compilation de `jed_conges/locale/fr/LC_MESSAGES/django.po` (les écrans seraient restés en anglais après `compilemessages`).
+Vérifié : `test jed_conges leave --settings=jed_config.settings --keepdb` sous PostgreSQL : 293 tests, OK, aucun ignoré (lancé avant la correction du fichier de langue, qui ne touche aucun code). `msgfmt --check-format` sur le fichier corrigé : 71 messages traduits. Relecture : cœur intact, migration réversible, aucun test assoupli, aucune donnée réelle. Non vérifié : l'écran et le menu dans un navigateur ; la base en service (aucune requête) ; `compilemessages` de Django lui-même.
+Reste, relevé par la relecture et non corrigé (établi par lecture du code, non exécuté) :
+- Le solde de reliquat n'est protégé que dans le formulaire unitaire de Horilla : la mise à jour en lot, le champ « Add Available Days », la suppression d'un solde et l'approbation d'une demande d'allocation le contournent. La phrase de `docs/procedures/conges.md` (« ne se modifie pas par l'écran des soldes ») est fausse pour ces chemins. Le contrôle annuel ne signale ni une baisse ni une suppression.
+- Un reliquat saisi qui n'est pas multiple de 0,5 ne peut pas être soldé et bloque le congé annuel ; le serveur ne contrôle ni le pas ni un plafond.
+- Une attribution lancée le dernier jour d'un mois perd le crédit de ce mois ; la docstring de la commande et l'écart 11 du plan disent le contraire.
+- Pièce jointe sans contrôle de type ni de taille.
+- Deux saisies simultanées pour un agent sans solde de reliquat : erreur 500.
+- Historique à l'écran limité à 200 lignes, sans pagination.
+- Tests manquants : accès anonyme, envoi sans pièce par l'écran, février bissextile, seuil D5 sur une demande de reliquat, saisie à 0 après un reliquat positif.
+- Fusion dans `jedhr-20`, `migrate`, mise en service, paramétrage et attribution réels : sur accord exprès.
+Questions, pour le chef de projet :
+1. Faut-il bloquer les chemins de Horilla qui modifient ou suppriment un solde de reliquat, ou seulement les faire signaler par le contrôle ?
+2. Granularité du reliquat : demi-journée, ou autre ?
+3. Date de lancement des majorations d'ancienneté : lancées au 1er janvier 2027, elles donnent plus de 0 jour à un agent ancien, contre le cas 11.
+4. Une demande de reliquat peut-elle porter sur des dates antérieures au 1er janvier 2027 (décembre 2026 est encore suivi hors de Horilla) ?
+5. Un membre du groupe RH peut saisir son propre reliquat : faut-il un second regard ?
+6. Restent ouvertes : vacataires, circuit du veuvage, composition du groupe « RH », lecture du plafond de 3 ans (voir `docs/decisions/2026-12-09-demarrage-des-conges-et-reliquat.md`).
+Pour : le chef de projet (questions), puis jed-testeur et jed-dev-django pour les corrections retenues.

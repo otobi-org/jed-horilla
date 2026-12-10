@@ -1,4 +1,4 @@
-# Types de congé de JED (lot L3). Source : data/referentiels/regles-conges-horilla.md, sections 3, 4, 5 et 7.
+# Types de congé de JED (lot L3). Source : data/referentiels/regles-conges-horilla.md, sections 3, 4, 5, 7 et 8.
 # Chargé dans Horilla par « manage.py jed_conges_parametrage ». Les lignes « # » sont des commentaires.
 # nom : 30 caractères au plus (limite de Horilla) ; nom_document : nom du type dans le document.
 # droit_ouvrables / droit_ouvres : jours selon la décision D1 ; vide = sans solde fixé.
@@ -8,14 +8,17 @@
 # circuit : niveaux de validation dans l'ordre (N1 = responsable hiérarchique, RH, DE = Directeur exécutif) ; circuit_long : au-delà du seuil de la décision D5.
 # date_entree : le type ne s'attribue qu'aux agents dont la date d'entrée est connue ; jouissance_mois : mois de service avant de pouvoir prendre le congé (ne joue que si la décision D3 vaut « non ») ; majorations : le type reçoit les majorations pour ancienneté.
 # delai_demande : le délai de la décision D4 s'applique ; sexe : F = réservé aux femmes ; stagiaires : type ouvert aux stagiaires.
-code;nom;nom_document;paye;droit_ouvrables;droit_ouvres;periode;report_annees;minimum_annuel;hors_feries_repos;anciennete_mois;circuit;circuit_long;delai_demande;sexe;stagiaires;date_entree;jouissance_mois;majorations
-CA;Congé annuel;Congé annuel;oui;24;20;mois;3;6;oui;0;N1,RH;N1,RH,DE;oui;;non;oui;12;oui
-PF;Permission familiale;Permission pour événement familial;oui;15;15;an;;;oui;6;N1,RH;;non;;non;oui;;non
-MAT;Congé de maternité;Congé de maternité;oui;98;98;evenement;;;non;0;RH;;non;F;non;non;;non
-MAL;Absence pour maladie;Absence pour maladie;oui;;;;;;non;0;RH;;non;;non;non;;non
-AT;Accident travail, maladie pro.;Accident du travail ou maladie professionnelle;oui;;;;;;non;0;RH;;non;;non;non;;non
-SYN;Absence syndicale;Absence syndicale;oui;;;;;;oui;0;N1,RH;;non;;non;non;;non
-ABS;Absence courte non rémunérée;Absence courte autorisée non rémunérée;non;;;;;;oui;0;N1,RH;;non;;oui;non;;non
-CSS;Congé sans solde;Congé sans solde;non;;;;;;oui;0;N1,RH,DE;;non;;non;non;;non
-VEU;Congé de veuvage;Congé de veuvage;non;;;;;;non;0;N1,RH,DE;;non;;non;non;;non
-REC;Récupération;Récupération;oui;0;0;evenement;;;oui;0;N1;;non;;non;non;;non
+# acquisition : pour une période « mois », jour du crédit mensuel : « fin_mois » (dernier jour du mois, après le mois de service ; le solde part de zéro) ou « debut_mois » (le 1er ; le solde part du droit d'un mois).
+# saisie_rh : le solde ne se saisit que par l'écran des RH de JED, avec pièce et historique ; consomme_avant : code du type qui ne se pose pas tant qu'il reste des jours de celui-ci ; le contrôle annuel compare le solde au plafond de report de ce type, sans extinction automatique.
+code;nom;nom_document;paye;droit_ouvrables;droit_ouvres;periode;report_annees;minimum_annuel;hors_feries_repos;anciennete_mois;circuit;circuit_long;delai_demande;sexe;stagiaires;date_entree;jouissance_mois;majorations;acquisition;saisie_rh;consomme_avant
+CA;Congé annuel;Congé annuel;oui;24;20;mois;3;6;oui;0;N1,RH;N1,RH,DE;oui;;non;non;12;oui;fin_mois;non;
+REL;Reliquat antérieur à 2027;Reliquat antérieur à 2027;oui;0;0;evenement;;;oui;0;N1,RH;N1,RH,DE;oui;;non;oui;;non;;oui;CA
+PF;Permission familiale;Permission pour événement familial;oui;15;15;an;;;oui;6;N1,RH;;non;;non;oui;;non;;non;
+MAT;Congé de maternité;Congé de maternité;oui;98;98;evenement;;;non;0;RH;;non;F;non;non;;non;;non;
+MAL;Absence pour maladie;Absence pour maladie;oui;;;;;;non;0;RH;;non;;non;non;;non;;non;
+AT;Accident travail, maladie pro.;Accident du travail ou maladie professionnelle;oui;;;;;;non;0;RH;;non;;non;non;;non;;non;
+SYN;Absence syndicale;Absence syndicale;oui;;;;;;oui;0;N1,RH;;non;;non;non;;non;;non;
+ABS;Absence courte non rémunérée;Absence courte autorisée non rémunérée;non;;;;;;oui;0;N1,RH;;non;;oui;non;;non;;non;
+CSS;Congé sans solde;Congé sans solde;non;;;;;;oui;0;N1,RH,DE;;non;;non;non;;non;;non;
+VEU;Congé de veuvage;Congé de veuvage;non;;;;;;non;0;N1,RH,DE;;non;;non;non;;non;;non;
+REC;Récupération;Récupération;oui;0;0;evenement;;;oui;0;N1;;non;;non;non;;non;;non;

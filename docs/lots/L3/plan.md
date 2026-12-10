@@ -10,7 +10,7 @@ Aucun fichier du cœur n'est modifié. L'application `jed_conges` est ajoutée p
 
 | Chemin | Contenu |
 | --- | --- |
-| `data/parametres/conges-types.csv` | Les 10 types de la section 3 : droits, périodes, report, circuit, population |
+| `data/parametres/conges-types.csv` | Les 11 types de la section 3 : droits, périodes, report, circuit, population |
 | `data/parametres/conges-majorations-anciennete.csv` | Barème daté des majorations pour ancienneté |
 | `jed_conges/feries.py`, commande `jed_jours_feries` | Jours fériés de la section 5 du document |
 | `jed_conges/parametres.py`, commande `jed_conges_parametrage` | Types de congé, repos hebdomadaire, barème ; rapport des décisions D1 à D7 |
@@ -38,13 +38,15 @@ Toutes les commandes qui écrivent ont `--dry-run`. `jed_conges_controle` n'écr
 | D7 | `JED_CONGES_JUSTIFICATIF_MALADIE` | `ccni` (contrôle des RH, rien n'est bloqué) |
 | — | `JED_CONGES_POSTE_RH`, `JED_CONGES_POSTE_DIRECTEUR` | intitulés des deux postes qui tiennent les niveaux « RH » et « DE » |
 | — | `JED_CONGES_TYPES_EMPLOI_STAGIAIRES` | `Stagiaire` |
+| — | `JED_CONGES_DEMARRAGE` | `2027-01-01` (décision du 9 décembre 2026) |
+| — | `JED_CONGES_GROUPE_RH` | `RH` : groupe qui saisit les reliquats |
 | — | `JED_FERIES_DATES_FIXES` | `par_annee` (ou `recurrent`) |
 
 Après un changement de réglage : rejouer `jed_conges_parametrage`, puis `jed_conges_attribution`, et redémarrer les services.
 
 ## Ce que le paramétrage de Horilla couvre
 
-- **Acquisition du congé annuel** : remise à zéro mensuelle le 1er du mois, avec report. Le solde monte de 2 jours par mois (D1 : ouvrables). Le plafond du report vaut les droits de 3 ans (72 jours).
+- **Acquisition du congé annuel** : remise à zéro mensuelle le dernier jour du mois (depuis le 9 décembre 2026 ; le 1er auparavant), avec report. Le solde part de zéro et monte de 2 jours par mois (D1 : ouvrables). Le plafond du report vaut les droits de 3 ans (72 jours).
 - **Plafond de 15 jours des permissions familiales** : solde de 15 jours remis à zéro le 1er janvier, sans report. Horilla refuse une demande qui dépasse le solde.
 - **Décompte** : jours fériés et repos hebdomadaire exclus pour les types « hors jours fériés et repos » ; dimanche seul en jours ouvrables. Demi-journées : natif.
 - **Maternité** : 98 jours calendaires, sans exclusion.
@@ -57,6 +59,37 @@ Après un changement de réglage : rejouer `jed_conges_parametrage`, puis `jed_c
 - **Décisions en transaction** (`jed_conges/middleware.py`). Les vues d'approbation et de refus de Horilla écrivent le solde et la demande sans transaction. Elles sont exécutées dans une transaction : une décision refusée n'écrit rien, solde compris.
 - **Contrôles à la demande** : 6 mois d'ancienneté pour la permission familiale, délai D4 pour le congé annuel (les RH peuvent saisir hors délai), 12 mois de service si D3 vaut `non`.
 - **Majoration pour ancienneté**, **contrôle annuel** : commandes à lancer par les RH ou le devops.
+
+## Démarrage au 1er janvier 2027 et reliquat (`lot-L3/demarrage-2027`, 9 décembre 2026)
+
+Section 8 du document, cas de recette 10 et 11. Plan approuvé par le chef de projet le 9 décembre 2026 ; décisions dans `docs/decisions/2026-12-09-demarrage-des-conges-et-reliquat.md`.
+
+| Chemin | Contenu |
+| --- | --- |
+| `data/parametres/conges-types.csv` | Type « Reliquat antérieur à 2027 » (REL) ; colonnes `acquisition`, `saisie_rh`, `consomme_avant` ; congé annuel sans condition de date d'entrée |
+| `jed_conges/migrations/0002_reliquat_et_demarrage.py` | Deux champs sur `RegleTypeConge`, table `SaisieReliquat`. Réversible |
+| `jed_conges/reliquats.py` | Saisie du reliquat, contrôle du solde, jours de reliquat restant à poser |
+| `jed_conges/views.py`, `urls.py`, `sidebar.py`, gabarit `reliquats.html` | Écran des RH `/conges/reliquats/` : saisie, historique, pièce |
+| `jed_conges/tests/test_demarrage.py` | 27 tests : cas 10 et 11, attribution, saisie, écran, contrôle |
+
+- **Paramétrage** : le crédit mensuel du congé annuel passe du 1er au dernier jour du mois (colonne `acquisition`). Le reliquat est un type payé, à solde, sans remise à zéro.
+- **Attribution** : aucune attribution n'est datée d'avant `JED_CONGES_DEMARRAGE` ; lancée en décembre 2026, la commande date tout du 1er janvier 2027. Un type crédité en fin de mois part de zéro. Les agents sans date d'entrée reçoivent le congé annuel, pas le reliquat ni la permission familiale ; ils sont comptés dans le rapport.
+- **Saisie du reliquat** : par les membres du groupe `JED_CONGES_GROUPE_RH` et les administrateurs, agent par agent, pièce obligatoire. La valeur saisie est le reliquat restant et remplace le solde. Chaque saisie laisse une ligne `SaisieReliquat` (auteur, date, avant, après, pièce), qui ne se modifie ni ne se supprime.
+- **Solde protégé** : l'écran de modification des soldes de Horilla refuse de changer un solde de reliquat (contrôle ajouté par `_inherit` sur `leave.AvailableLeave`, sans toucher au cœur).
+- **Ordre de consommation** : au dépôt d'une demande de congé annuel, s'il reste du reliquat non posé (solde moins demandes de reliquat en attente), la demande est refusée.
+- **Contrôle annuel** (`jed_conges_controle`) : agents avec un reliquat restant, reliquats au-dessus du plafond de report, reliquats qui ne correspondent à aucune saisie des RH.
+- **Traces en service** : les empreintes écrites le 4 décembre 2026 portent sur les champs d'alors ; elles restent reconnues, les dix types en service se mettent à jour sans `--forcer`.
+
+Limites de cette tâche :
+
+- L'ordre de consommation ne joue qu'au dépôt : une demande de congé annuel déposée avant la saisie du reliquat reste valable ; nul n'en est dispensé, RH comprises.
+- Un congé à cheval sur le reliquat et le congé annuel demande deux demandes.
+- Le solde de reliquat reste modifiable hors des formulaires de Horilla (import de soldes, API, console) : le contrôle annuel le signale, il ne l'empêche pas. Non vérifié : chacun des écrans et des points d'API de Horilla qui écrivent un solde.
+- Pas de saisie en lot des reliquats : agent par agent, comme le demande le document.
+- Un agent déjà attribué avant ce changement garde son solde et sa date de crédit (le 1er) : `jed_conges_parametrage` le signale. Aucune attribution n'était faite en service au 4 décembre 2026 ; non revérifié depuis.
+- L'agent entré en cours de mois reçoit le mois entier à la fin du mois (écart 6, inchangé).
+- L'écran des reliquats n'a pas été ouvert dans un navigateur ; l'entrée de menu « Reliquats de congé » non plus.
+- La pièce est rangée dans `media/jed_conges/reliquats/` ; son adresse directe n'a pas été vérifiée derrière nginx.
 
 ## Défaut du cœur constaté, et correctif approuvé
 
@@ -74,7 +107,7 @@ Après un changement de réglage : rejouer `jed_conges_parametrage`, puis `jed_c
 8. **Stagiaires** : « Absence autorisée » traduite par le type « Absence courte non rémunérée ».
 9. **Maternité** : les 8 semaines après l'accouchement ne sont pas contrôlées (Horilla n'a pas la date d'accouchement) ; les 3 semaines supplémentaires se créditent à la main.
 10. **D2, salariés en CDD** : la section 7 ouvre les congés aux CDD, « y compris vacataires sous contrat de travail ». Horilla ne distingue pas ces vacataires des prestataires : par défaut, seuls les « Permanent » reçoivent des types de congé. Les CDD attendent cette distinction (ou l'ajout de « Vacataire » au réglage).
-11. **Acquisition comptée depuis l'attribution** : le premier crédit mensuel est donné à la date où `jed_conges_attribution` tourne, pas à la date d'entrée. Un agent attribué un mois après son entrée a un mois de droit en moins, à corriger à la main.
+11. **Acquisition comptée depuis l'attribution** : le premier crédit mensuel tombe à la fin du mois où `jed_conges_attribution` tourne, pas du mois d'entrée. Un agent attribué un mois après son entrée a un mois de droit en moins, à corriger à la main.
 12. **Repos hebdomadaire** : le dimanche déclaré dans Horilla vaut aussi pour la présence, la paie et les rapports de Horilla, pas seulement pour les congés.
 
 ## Limites connues
@@ -97,4 +130,4 @@ Après un changement de réglage : rejouer `jed_conges_parametrage`, puis `jed_c
 - Le titulaire du niveau « RH » doit avoir le droit de modifier les demandes de congé (groupe RH), sinon Horilla ne le laisse pas valider s'il n'encadre personne.
 - Une condition d'approbation multiple créée dans les réglages de Horilla remplacerait le circuit de JED pour son département : `jed_conges_parametrage` le signale.
 - Les tables de `jed_conges` n'existent pas avant `migrate` : aucun essai à blanc n'est possible sur la base en service avant cet accord.
-- La reprise des soldes (cas de recette 10) n'est pas dans ce lot.
+- Les reliquats se saisissent par l'écran des RH (voir « Démarrage au 1er janvier 2027 ») ; aucun solde n'est importé.

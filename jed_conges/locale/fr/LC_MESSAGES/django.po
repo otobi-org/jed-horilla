@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-03 23:00+0000\n"
+"POT-Creation-Date: 2026-12-09 16:54+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,11 +17,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
-#: circuit.py:98
+#: circuit.py:105
 msgid "This leave request is no longer awaiting validation."
 msgstr "Cette demande de congé n'est plus en attente de validation."
 
-#: circuit.py:101
+#: circuit.py:108
 msgid "The previous approval level has not validated this leave request yet."
 msgstr ""
 "Le niveau de validation précédent n'a pas encore validé cette demande de "
@@ -33,160 +33,308 @@ msgstr ""
 "Une annulation est demandée pour ce congé : c'est elle qu'il faut d'abord "
 "accepter ou refuser."
 
-#: circuit.py:125
+#: circuit.py:138
 msgid ""
 "Every approval level must validate this leave request before it is approved."
 msgstr ""
 "Tous les niveaux de validation doivent valider cette demande avant qu'elle "
 "soit approuvée."
 
-#: controles.py:63
+#: controles.py:66
 #, python-format
 msgid ""
-"This leave must be requested at least %(jours)s days before it starts. Please"
-" contact HR."
+"%(jours)s day(s) of carry-over remain: request them first, with the carry-"
+"over leave type, before this leave type."
+msgstr "Il reste %(jours)s jour(s) de reliquat : posez-les d'abord, avec le type de congé du reliquat, avant ce type de congé."
+
+#: controles.py:77
+#, python-format
+msgid ""
+"This leave must be requested at least %(jours)s days before it starts. "
+"Please contact HR."
 msgstr ""
 "Ce congé se demande au moins %(jours)s jours avant le départ. Adressez-vous "
 "aux RH."
 
-#: controles.py:73
+#: controles.py:87
 msgid ""
 "The joining date of this employee is not recorded: the seniority cannot be "
 "checked. Please contact HR."
 msgstr ""
-"La date d'entrée de cet agent n'est pas renseignée : l'ancienneté ne peut pas"
-" être vérifiée. Adressez-vous aux RH."
+"La date d'entrée de cet agent n'est pas renseignée : l'ancienneté ne peut "
+"pas être vérifiée. Adressez-vous aux RH."
 
-#: controles.py:78
+#: controles.py:92
 #, python-format
 msgid ""
 "This leave type requires %(mois)s months of seniority at the start date."
 msgstr ""
 "Ce type de congé demande %(mois)s mois d'ancienneté à la date de départ."
 
-#: models.py:20
+#: models.py:22
 msgid "Holiday"
 msgstr "Jour férié"
 
-#: models.py:20 models.py:52
+#: models.py:22 models.py:54 models.py:162
 msgid "Leave type"
 msgstr "Type de congé"
 
-#: models.py:20
+#: models.py:22
 msgid "Weekly off day"
 msgstr "Jour de repos hebdomadaire"
 
-#: models.py:29
+#: models.py:31
 msgid "Configured item"
 msgstr "Élément paramétré"
 
-#: models.py:30
+#: models.py:32
 msgid "Configured items"
 msgstr "Éléments paramétrés"
 
-#: models.py:54
+#: models.py:56
 msgid "Code"
 msgstr "Code"
 
-#: models.py:55
+#: models.py:57
 msgid "Name in the reference document"
 msgstr "Nom dans le document de référence"
 
-#: models.py:59
+#: models.py:61
 msgid "Approval levels"
 msgstr "Niveaux de validation"
 
-#: models.py:60
+#: models.py:62
 msgid ""
 "In order, comma separated: N1 (line manager), RH, DE (executive director)."
 msgstr ""
 "Dans l'ordre, séparés par des virgules : N1 (responsable hiérarchique), RH, "
 "DE (Directeur exécutif)."
 
-#: models.py:65
+#: models.py:67
 msgid "Approval levels above the day threshold"
 msgstr "Niveaux de validation au-delà du seuil de jours"
 
-#: models.py:67
+#: models.py:69
 msgid "Required seniority (months)"
 msgstr "Ancienneté exigée (mois)"
 
-#: models.py:69
+#: models.py:71
 msgid "Months of service before the leave can be taken"
 msgstr "Mois de service avant de pouvoir prendre le congé"
 
-#: models.py:71
+#: models.py:73
 msgid "Days to take every year"
 msgstr "Jours à prendre chaque année"
 
-#: models.py:72
+#: models.py:74
 msgid "Notice period applies"
 msgstr "Délai de demande applicable"
 
-#: models.py:73
+#: models.py:75
 msgid "Joining date required"
 msgstr "Date d'entrée exigée"
 
-#: models.py:74
+#: models.py:76
 msgid "Receives seniority bonus days"
 msgstr "Reçoit les majorations pour ancienneté"
 
-#: models.py:75
+#: models.py:77
 msgid "Reserved to (F: women)"
 msgstr "Réservé à (F : femmes)"
 
-#: models.py:76
+#: models.py:78
 msgid "Open to interns"
 msgstr "Ouvert aux stagiaires"
 
-#: models.py:79
+#: models.py:81
+msgid "Balance entered by HR only"
+msgstr "Solde saisi par les RH seulement"
+
+#: models.py:82
+msgid ""
+"The balance is only set from the JED carry-over screen, with a supporting "
+"document."
+msgstr "Le solde ne se saisit que par l'écran des reliquats de JED, avec une pièce."
+
+#: models.py:87
+msgid "To be used before (leave type code)"
+msgstr "À consommer avant (code du type de congé)"
+
+#: models.py:88
+msgid "That leave type cannot be requested while days of this one remain."
+msgstr "Ce type de congé ne se pose pas tant qu'il reste des jours de celui-ci."
+
+#: models.py:92
 msgid "JED leave type rule"
 msgstr "Règle JED d'un type de congé"
 
-#: models.py:80
+#: models.py:93
 msgid "JED leave type rules"
 msgstr "Règles JED des types de congé"
 
-#: models.py:94
+#: models.py:107
 msgid "In force from"
 msgstr "En vigueur le"
 
-#: models.py:95
+#: models.py:108
 msgid "Years of service"
 msgstr "Années de service"
 
-#: models.py:96 models.py:126
+#: models.py:109 models.py:139
 msgid "Bonus days"
 msgstr "Jours de majoration"
 
-#: models.py:99
+#: models.py:112
 msgid "Seniority bonus scale line"
 msgstr "Ligne du barème d'ancienneté"
 
-#: models.py:100
+#: models.py:113
 msgid "Seniority bonus scale"
 msgstr "Barème des majorations pour ancienneté"
 
-#: models.py:123
+#: models.py:136 models.py:160 templates/jed_conges/reliquats.html:34
+#: views.py:41
 msgid "Employee"
 msgstr "Agent"
 
-#: models.py:124
+#: models.py:137
 msgid "Year"
 msgstr "Année"
 
-#: models.py:125
+#: models.py:138
 msgid "Kind"
 msgstr "Nature"
 
-#: models.py:127
+#: models.py:140
 msgid "Seniority assessed on"
 msgstr "Ancienneté appréciée au"
 
-#: models.py:131
+#: models.py:144
 msgid "Applied bonus"
 msgstr "Majoration appliquée"
 
-#: models.py:132
+#: models.py:145
 msgid "Applied bonuses"
 msgstr "Majorations appliquées"
+
+#: models.py:163 templates/jed_conges/reliquats.html:35
+msgid "Balance before"
+msgstr "Solde avant"
+
+#: models.py:164 templates/jed_conges/reliquats.html:36
+msgid "Balance after"
+msgstr "Solde après"
+
+#: models.py:165 views.py:50
+msgid "Document validated by the employee"
+msgstr "Pièce validée par l'agent"
+
+#: models.py:167 templates/jed_conges/reliquats.html:37
+msgid "Entered by"
+msgstr "Saisi par"
+
+#: models.py:169 templates/jed_conges/reliquats.html:33
+msgid "Entered on"
+msgstr "Saisi le"
+
+#: models.py:172
+msgid "Carry-over entry"
+msgstr "Saisie de reliquat"
+
+#: models.py:173
+msgid "Carry-over entries"
+msgstr "Saisies de reliquat"
+
+#: models.py:181
+msgid "A carry-over entry cannot be changed: enter a new one."
+msgstr "Une saisie de reliquat ne se modifie pas : faire une nouvelle saisie."
+
+#: models.py:185
+msgid "A carry-over entry cannot be deleted."
+msgstr "Une saisie de reliquat ne se supprime pas."
+
+#: reliquats.py:55
+msgid "This employee is not entitled to leave (employment type)."
+msgstr "Cet agent n'a pas droit aux congés (type d'emploi)."
+
+#: reliquats.py:57
+msgid ""
+"The joining date of this employee is not recorded: the carry-over waits for "
+"it."
+msgstr "La date d'entrée de cet agent n'est pas renseignée : le reliquat attend cette date."
+
+#: reliquats.py:67 templates/jed_conges/reliquats.html:7
+msgid "No leave type is set up for carry-over: run jed_conges_parametrage."
+msgstr "Aucun type de congé n'est paramétré pour le reliquat : lancer jed_conges_parametrage."
+
+#: reliquats.py:69
+msgid "The carry-over cannot be negative."
+msgstr "Le reliquat ne peut pas être négatif."
+
+#: reliquats.py:71
+msgid "The document validated by the employee is required."
+msgstr "La pièce validée par l'agent est obligatoire."
+
+#: reliquats.py:105
+msgid ""
+"This balance is only entered by HR, from the carry-over screen, with the "
+"validated document."
+msgstr "Ce solde ne se saisit que par les RH, depuis l'écran des reliquats, avec la pièce validée."
+
+#: sidebar.py:6
+msgid "Leave carry-over"
+msgstr "Reliquats de congé"
+
+#: sidebar.py:12 templates/jed_conges/reliquats.html:5
+msgid "Carry-over before the start date"
+msgstr "Reliquats antérieurs au démarrage"
+
+#: templates/jed_conges/reliquats.html:10
+#, python-format
+msgid ""
+"Leave type: %(type)s. Each entry sets the remaining balance of one employee "
+"and keeps the author, the date, the values before and after, and the "
+"validated document."
+msgstr "Type de congé : %(type)s. Chaque saisie fixe le solde restant d'un agent et garde l'auteur, la date, les valeurs avant et après, et la pièce validée."
+
+#: templates/jed_conges/reliquats.html:12
+msgid "Employees with an entry:"
+msgstr "Agents ayant une saisie :"
+
+#: templates/jed_conges/reliquats.html:12
+msgid "Employees with days remaining:"
+msgstr "Agents ayant des jours restants :"
+
+#: templates/jed_conges/reliquats.html:25
+msgid "Save"
+msgstr "Enregistrer"
+
+#: templates/jed_conges/reliquats.html:28
+msgid "History"
+msgstr "Historique"
+
+#: templates/jed_conges/reliquats.html:38
+msgid "Document"
+msgstr "Pièce"
+
+#: templates/jed_conges/reliquats.html:49
+msgid "Download"
+msgstr "Télécharger"
+
+#: templates/jed_conges/reliquats.html:52
+msgid "No entry yet."
+msgstr "Aucune saisie pour l'instant."
+
+#: views.py:44
+msgid "Remaining carry-over (days)"
+msgstr "Reliquat restant (jours)"
+
+#: views.py:46
+msgid ""
+"Days earned and not taken, still to be taken today. This value replaces the "
+"current balance."
+msgstr "Jours acquis et non pris, restant à prendre aujourd'hui. Cette valeur remplace le solde actuel."
+
+#: views.py:81
+msgid "Carry-over saved."
+msgstr "Reliquat enregistré."

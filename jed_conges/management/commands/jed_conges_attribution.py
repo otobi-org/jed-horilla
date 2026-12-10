@@ -8,6 +8,11 @@ document de référence, décision D2).
 Rejouable, à relancer après une embauche ou chaque mois (la permission
 familiale s'ouvre après 6 mois). La commande ne retire jamais une attribution
 et ne touche pas à un solde existant. Le rapport ne donne que des comptes.
+
+Aucune attribution n'est datée d'avant le démarrage des congés (réglage
+JED_CONGES_DEMARRAGE) : lancée plus tôt, la commande date tout du démarrage.
+Un type acquis en fin de mois part de zéro ; son premier crédit tombe le
+dernier jour du mois de l'attribution.
 """
 
 from collections import Counter
@@ -40,6 +45,8 @@ class Command(BaseCommand):
             raise CommandError(f"Paramètres incohérents : {erreur}")
         except ValueError:
             raise CommandError("--date : date illisible (attendu AAAA-MM-JJ).")
+        demande = jour
+        jour = max(jour, parametres.demarrage())
         regles = list(RegleTypeConge.objects.select_related("type_conge").order_by("code"))
         if not regles:
             raise CommandError("Aucun type de congé paramétré : lancer d'abord jed_conges_parametrage.")
@@ -76,8 +83,12 @@ class Command(BaseCommand):
                     if tout(AvailableLeave).filter(employee_id=agent, leave_type_id=conge).exists():
                         en_place[conge.name] += 1
                         continue
+                    en_fin_de_mois = conge.reset and conge.reset_based == "monthly" and conge.reset_day == "last day"
                     AvailableLeave(
-                        employee_id=agent, leave_type_id=conge, available_days=conge.total_days, assigned_date=jour
+                        employee_id=agent,
+                        leave_type_id=conge,
+                        available_days=0 if en_fin_de_mois else conge.total_days,
+                        assigned_date=jour,
                     ).save()
                     creees[conge.name] += 1
                 sans_date += date_manquante
@@ -89,6 +100,11 @@ class Command(BaseCommand):
         if options["dry_run"]:
             ecrire("Essai à blanc : rien n'a été écrit dans la base.")
         ecrire(f"Date d'attribution : {jour:%d/%m/%Y}")
+        if jour != demande:
+            ecrire(
+                f"  (demandée : {demande:%d/%m/%Y} ; les congés démarrent le {jour:%d/%m/%Y}, "
+                "réglage JED_CONGES_DEMARRAGE)"
+            )
         ecrire(f"D2 — JED_CONGES_TYPES_EMPLOI = {', '.join(settings.JED_CONGES_TYPES_EMPLOI)}")
         ecrire(f"Agents actifs : {actifs}")
         ecrire(f"Attributions créées : {sum(creees.values())}")
@@ -99,5 +115,8 @@ class Command(BaseCommand):
         ecrire(f"Agents hors du champ des congés, par type d'emploi : {sum(hors_champ.values())}")
         for emploi, nombre in sorted(hors_champ.items()):
             ecrire(f"  {emploi} : {nombre}")
-        ecrire(f"Ayants droit sans date d'entrée : {sans_date} (types qui l'exigent non attribués)")
+        ecrire(
+            f"Ayants droit sans date d'entrée : {sans_date} "
+            "(types qui l'exigent non attribués ; pas de majoration pour ancienneté)"
+        )
         ecrire(f"Ayants droit sans l'ancienneté exigée par un type : {trop_recents}")

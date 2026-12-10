@@ -1,6 +1,6 @@
 # Règles de congés de JED pour Horilla
 
-3 décembre 2026. Projet à valider par le responsable des ressources humaines et le Directeur exécutif, puis à transmettre à l'équipe de développement (lot L3, exigences CD-01 à CD-04). Ce document ne contient aucune donnée personnelle.
+3 décembre 2026. Démarrage des compteurs au 1er janvier 2027 (décision du 9 décembre 2026). Projet à valider par le responsable des ressources humaines et le Directeur exécutif, puis à transmettre à l'équipe de développement (lot L3, exigences CD-01 à CD-04). Ce document ne contient aucune donnée personnelle.
 
 ## 0. Sources
 
@@ -45,6 +45,7 @@ Les noms des champs sont ceux de l'écran « Types de congé » d'Horilla 2.4 ; 
 | Type | Payé | Droit | Remise à zéro et report | Justificatif | Validation | Hors jours fériés et repos |
 | --- | --- | --- | --- | --- | --- | --- |
 | Congé annuel | Oui | 2 jours ouvrables par mois de service effectif, plus majorations (section 4) | Acquisition mensuelle ; report autorisé, plafonné aux droits de 3 ans | Non | Oui (D5) | Oui |
+| Reliquat antérieur à 2027 | Oui | Jours acquis et non pris au 31 décembre 2026, saisis par les RH (section 8) | Ni acquisition ni remise à zéro ; consommé avant le congé annuel | Non | Comme le congé annuel | Oui |
 | Permission pour événement familial | Oui | Selon l'événement (section 4), 15 jours par an au plus, après 6 mois d'ancienneté | Remise à zéro le 1er janvier, sans report | Oui, sous 10 jours | Oui, autorisation écrite préalable sauf force majeure | Oui |
 | Congé de maternité | Oui (indemnisé par la sécurité sociale, voir paie) | 14 semaines consécutives, dont 8 après l'accouchement ; plus 3 semaines en cas de maladie liée à la grossesse | Par événement | Oui (certificat médical) | RH | Non : semaines consécutives, dimanches et fériés compris |
 | Absence pour maladie | Oui, selon l'ancienneté (CCNI, art. 87 : traité en paie) | Sans solde fixé ; suspension du contrat jusqu'à 6 mois (8 ou 10 mois selon l'ancienneté pour un traitement de longue durée) | Sans objet | Oui, certificat médical (D7) | N+1 informé, RH | Non : jours calendaires du certificat |
@@ -148,12 +149,17 @@ Horilla n'a pas d'écran de planning prévisionnel distinct ; **[Proposition]** 
 | Prestataires, formateurs à la vacation, collaborateurs radio | Non (D2) | Non | Non |
 | Stagiaires | Selon la convention de stage **[à préciser]** | Non | Absence autorisée |
 
-## 8. Reprise des soldes
+## 8. Démarrage au 1er janvier 2027 et reliquats antérieurs
 
-- Solde de congé annuel de chaque agent au 31 décembre 2026, calculé par les RH (droits acquis moins jours pris), et validé par l'agent.
-- Le fichier « Prévision de congé » 2026 ne couvre qu'une partie du personnel et ne donne pas de solde pour la plupart des agents : il sert à vérifier, pas à reprendre tel quel.
-- Import dans Horilla à la date de démarrage, comme report (« carryforward ») sur le type « Congé annuel ».
-- Les agents sans date d'entrée connue (16 permanents et tous les vacataires) ne peuvent pas avoir de droit calculé tant que cette date n'est pas renseignée.
+Décision du 9 décembre 2026 : les congés démarrent dans Horilla le **1er janvier 2027**, avec un compteur à zéro pour tout le monde et les règles de ce document. Les droits acquis avant 2027 ne sont pas perdus : ils sont saisis à part.
+
+1. **Compteur « Congé annuel »** : 0 jour au 1er janvier 2027 pour tous les agents ayant droit (section 7) ; acquisition de 2 jours ouvrables par mois à partir de janvier 2027 ; majorations pour ancienneté appliquées dès 2027 d'après la date d'entrée.
+2. **Type « Reliquat antérieur à 2027 »** : payé, alimenté uniquement par les RH, agent par agent, sans acquisition automatique ni remise à zéro ; il se consomme avant le congé annuel 2027 ; plafond de report de 3 ans (L.150). Chaque saisie indique la date, l'auteur et la pièce de validation par l'agent.
+3. **Établissement des reliquats** : les RH calculent pour chaque agent les jours acquis et non pris au 31 décembre 2026 (droits moins congés pris, y compris ceux de décembre 2026 suivis dans le fichier Excel actuel), les font valider par l'agent, puis les saisissent. **Échéance : 31 mars 2027.**
+4. **Information du personnel** : une note annonce le démarrage au 1er janvier 2027 et précise que les jours acquis avant restent dus et seront ajoutés au compteur de reliquat.
+5. **Congés du début 2027** : tant que son reliquat n'est pas saisi, un agent dispose seulement des jours acquis depuis janvier. La prise par anticipation (D3) reste possible avec l'accord du N+1, pour ne pas bloquer le premier trimestre.
+6. Les agents sans date d'entrée connue (16 permanents et tous les vacataires) acquièrent leurs 2 jours par mois dès janvier 2027, mais leurs majorations pour ancienneté et leur reliquat attendent que cette date soit renseignée.
+7. Le fichier « Prévision de congé » 2026 sert à vérifier les reliquats, pas à les importer tel quel.
 
 ## 9. Ce qu'Horilla ne fait pas seul (développements JED)
 
@@ -178,4 +184,5 @@ Avant de coder, Claude Code lit le module des congés d'Horilla (`leave/`) et in
 7. Congé de maternité : 98 jours consécutifs, dont 56 après la date d'accouchement.
 8. Congé de 12 jours ouvrables : passe par le Directeur exécutif.
 9. Prestataire à la vacation : aucun type de congé proposé.
-10. Solde repris d'un agent : identique au solde validé par les RH.
+10. Reliquat antérieur à 2027 saisi par les RH : consommé avant le congé annuel 2027, sans acquisition ni remise à zéro.
+11. Au 1er janvier 2027, compteur « Congé annuel » à 0 ; au 31 janvier 2027, 2 jours.

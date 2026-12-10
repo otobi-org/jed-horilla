@@ -14,6 +14,17 @@ Aucune exécution réelle sur la base en service sans l'accord du chef de projet
 
 Puis les mêmes sans `--dry-run`, dans cet ordre. Avant l'attribution : placer le titulaire du niveau « RH » dans le groupe RH (droit de modifier les demandes de congé).
 
+Les congés démarrent le 1er janvier 2027 (réglage `JED_CONGES_DEMARRAGE`). L'attribution peut être lancée avant : elle date tout du démarrage, et le congé annuel part de zéro.
+
+## Reliquats antérieurs à 2027
+
+- Écran : menu « Reliquats de congé », ou `/conges/reliquats/`. Réservé aux membres du groupe `JED_CONGES_GROUPE_RH` (« RH » par défaut) et aux administrateurs.
+- Une saisie par agent : l'agent, le reliquat restant en jours, la pièce validée par l'agent. La valeur remplace le solde ; une correction est une nouvelle saisie. L'historique (auteur, date, avant, après, pièce) est sous le formulaire.
+- Échéance fixée par le document : 31 mars 2027.
+- Un agent sans date d'entrée dans son dossier ne peut pas recevoir de reliquat : renseigner d'abord la date.
+- Tant qu'il reste du reliquat, l'agent le pose avant tout congé annuel, avec le type « Reliquat antérieur à 2027 ».
+- Le solde de reliquat ne se modifie pas par l'écran des soldes de Horilla.
+
 ## Changer une décision D1 à D7
 
 1. Changer le réglage dans `.env` (noms et valeurs : `docs/lots/L3/plan.md`).
@@ -35,11 +46,11 @@ Les soldes déjà attribués ne sont pas recalculés quand un droit change.
 | --- | --- | --- |
 | Chaque mois, et après une embauche | `jed_conges_attribution` | Nouveaux agents ; permission familiale ouverte après 6 mois |
 | Une fois par an | `jed_conges_majorations --au AAAA-MM-JJ` | Jours d'ancienneté. La date d'appréciation de l'ancienneté est à fixer par les RH |
-| En fin d'année | `jed_conges_controle --annee AAAA` | Agents sous les 6 jours obligatoires, soldes au plafond de report |
+| En fin d'année, et après le 31 mars 2027 | `jed_conges_controle --annee AAAA` | Agents sous les 6 jours obligatoires, soldes au plafond de report, reliquats restants, au-dessus du plafond ou sans saisie des RH |
 
 Le détail par agent du contrôle annuel s'obtient avec `--export`, vers un fichier hors du dépôt (par exemple `../donnees-jed/controle-conges-2027.csv`). Les agents `jed-*` ne lisent pas ce fichier.
 
-L'acquisition mensuelle du congé annuel est faite par la tâche planifiée de Horilla (`horilla-scheduler`), qui doit rester en service.
+L'acquisition mensuelle du congé annuel est faite par la tâche planifiée de Horilla (`horilla-scheduler`), qui doit rester en service. Le crédit tombe le dernier jour du mois.
 
 ## Tables modifiables depuis l'interface
 
