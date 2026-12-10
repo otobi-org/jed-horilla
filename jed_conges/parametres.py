@@ -189,6 +189,9 @@ DECISIONS = (
 PROVISOIRES = (
     ("JED_CONGES_DEMARRAGE", "date de démarrage des congés dans Horilla (décision du 9 décembre 2026)"),
     ("JED_CONGES_GROUPE_RH", "groupe dont les membres saisissent les reliquats"),
+    ("JED_CONGES_PAS_RELIQUAT", "pas de saisie du reliquat, en jours (décision du 10 décembre 2026)"),
+    ("JED_CONGES_PIECE_EXTENSIONS", "types de fichier admis pour la pièce d'un reliquat"),
+    ("JED_CONGES_PIECE_TAILLE_MAX_MO", "taille maximale de la pièce d'un reliquat, en Mo"),
     ("JED_CONGES_POSTE_RH", "poste qui tient le niveau « RH » du circuit"),
     ("JED_CONGES_POSTE_DIRECTEUR", "poste qui tient le niveau « Directeur exécutif »"),
     ("JED_CONGES_TYPES_EMPLOI_STAGIAIRES", "types d'emploi des stagiaires"),
@@ -208,6 +211,13 @@ def verifier_les_reglages():
         if valeur is None or (permises and valeur not in permises):
             attendu = f" (attendu : {', '.join(permises)})" if permises else ""
             raise ParametresIncoherents(f"réglage {nom} absent ou inconnu : « {valeur} »{attendu}")
+    if settings.JED_CONGES_PAS_RELIQUAT <= 0:
+        raise ParametresIncoherents("réglage JED_CONGES_PAS_RELIQUAT : attendu un nombre de jours positif (0.5, 1)")
+    if not settings.JED_CONGES_PIECE_EXTENSIONS or settings.JED_CONGES_PIECE_TAILLE_MAX_MO <= 0:
+        raise ParametresIncoherents(
+            "réglages JED_CONGES_PIECE_EXTENSIONS et JED_CONGES_PIECE_TAILLE_MAX_MO : "
+            "attendu au moins un type de fichier et une taille positive"
+        )
 
 
 def rapport_des_decisions():

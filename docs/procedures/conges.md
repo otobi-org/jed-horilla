@@ -19,11 +19,13 @@ Les congés démarrent le 1er janvier 2027 (réglage `JED_CONGES_DEMARRAGE`). L'
 ## Reliquats antérieurs à 2027
 
 - Écran : menu « Reliquats de congé », ou `/conges/reliquats/`. Réservé aux membres du groupe `JED_CONGES_GROUPE_RH` (« RH » par défaut) et aux administrateurs.
-- Une saisie par agent : l'agent, le reliquat restant en jours, la pièce validée par l'agent. La valeur remplace le solde ; une correction est une nouvelle saisie. L'historique (auteur, date, avant, après, pièce) est sous le formulaire.
+- Une saisie par agent : l'agent, le reliquat restant en jours, la pièce validée par l'agent. La valeur remplace le solde ; une correction est une nouvelle saisie. L'historique (auteur, date, avant, après, pièce) est sous le formulaire, par pages de 50 saisies, avec un filtre par agent.
+- Le reliquat se saisit par demi-journée (réglage `JED_CONGES_PAS_RELIQUAT`, 0,5 par défaut) : une autre valeur est refusée, parce qu'une demande de congé ne pose que des journées ou des demi-journées.
+- La pièce est un PDF ou une image JPG ou PNG, de 10 Mo au plus (réglages `JED_CONGES_PIECE_EXTENSIONS` et `JED_CONGES_PIECE_TAILLE_MAX_MO`).
 - Échéance fixée par le document : 31 mars 2027.
 - Un agent sans date d'entrée dans son dossier ne peut pas recevoir de reliquat : renseigner d'abord la date.
 - Tant qu'il reste du reliquat, l'agent le pose avant tout congé annuel, avec le type « Reliquat antérieur à 2027 ».
-- Le solde de reliquat ne se modifie pas par l'écran des soldes de Horilla.
+- Le formulaire de modification d'un solde de Horilla refuse de changer un solde de reliquat. Les autres chemins de Horilla ne sont pas bloqués : mise à jour en lot des soldes, ajout de jours (« Add Available Days »), suppression d'un solde, approbation d'une demande d'allocation, import, API. Ne pas s'en servir pour un reliquat. `jed_conges_controle` signale un reliquat plus haut que la dernière saisie, supprimé, ou plus bas sans congé pris qui l'explique (décision du 10 décembre 2026 : signaler, sans bloquer).
 
 ## Changer une décision D1 à D7
 
@@ -46,7 +48,7 @@ Les soldes déjà attribués ne sont pas recalculés quand un droit change.
 | --- | --- | --- |
 | Chaque mois, et après une embauche | `jed_conges_attribution` | Nouveaux agents ; permission familiale ouverte après 6 mois |
 | Une fois par an | `jed_conges_majorations --au AAAA-MM-JJ` | Jours d'ancienneté. La date d'appréciation de l'ancienneté est à fixer par les RH |
-| En fin d'année, et après le 31 mars 2027 | `jed_conges_controle --annee AAAA` | Agents sous les 6 jours obligatoires, soldes au plafond de report, reliquats restants, au-dessus du plafond ou sans saisie des RH |
+| En fin d'année, et après le 31 mars 2027 | `jed_conges_controle --annee AAAA` | Agents sous les 6 jours obligatoires, soldes au plafond de report, reliquats restants, au-dessus du plafond, sans saisie des RH, supprimés ou baissés hors saisie |
 
 Le détail par agent du contrôle annuel s'obtient avec `--export`, vers un fichier hors du dépôt (par exemple `../donnees-jed/controle-conges-2027.csv`). Les agents `jed-*` ne lisent pas ce fichier.
 

@@ -86,6 +86,17 @@ import datetime as _datetime  # noqa: E402
 JED_CONGES_DEMARRAGE = _datetime.date.fromisoformat(_reglage("JED_CONGES_DEMARRAGE", "2027-01-01"))
 # Groupe dont les membres saisissent les reliquats antérieurs au démarrage.
 JED_CONGES_GROUPE_RH = _reglage("JED_CONGES_GROUPE_RH", "RH")
+# Pas de saisie du reliquat, en jours (décision du 10 décembre 2026 : la
+# demi-journée, plus petite durée qu'une demande de congé sait poser).
+JED_CONGES_PAS_RELIQUAT = float(_reglage("JED_CONGES_PAS_RELIQUAT", "0.5").replace(",", "."))
+# Pièce jointe à une saisie de reliquat (décision du 10 décembre 2026) :
+# extensions admises, séparées par des virgules, et taille maximale en Mo.
+JED_CONGES_PIECE_EXTENSIONS = [
+    nom.strip().lower().lstrip(".")
+    for nom in _reglage("JED_CONGES_PIECE_EXTENSIONS", "pdf,jpg,jpeg,png").split(",")
+    if nom.strip()
+]
+JED_CONGES_PIECE_TAILLE_MAX_MO = int(_reglage("JED_CONGES_PIECE_TAILLE_MAX_MO", "10"))
 # Fêtes à date fixe : « par_annee » (une ligne par année du document) ou
 # « recurrent » (une seule ligne, case « récurrent » de Horilla).
 JED_FERIES_DATES_FIXES = _reglage("JED_FERIES_DATES_FIXES", "par_annee")

@@ -338,3 +338,39 @@ msgstr "Jours acquis et non pris, restant à prendre aujourd'hui. Cette valeur r
 #: views.py:81
 msgid "Carry-over saved."
 msgstr "Reliquat enregistré."
+
+#: reliquats.py
+#, python-format
+msgid "The document must be one of these file types: %(types)s."
+msgstr "La pièce doit être un fichier de l'un de ces types : %(types)s."
+
+#: reliquats.py
+#, python-format
+msgid "The document is too large: %(maximum)s MB at most."
+msgstr "La pièce est trop volumineuse : %(maximum)s Mo au plus."
+
+#: reliquats.py
+#, python-format
+msgid "The carry-over is entered in steps of %(pas)s day."
+msgstr "Le reliquat se saisit par pas de %(pas)s jour."
+
+#: templates/jed_conges/reliquats.html
+msgid "All employees"
+msgstr "Tous les agents"
+
+#: templates/jed_conges/reliquats.html
+msgid "Filter"
+msgstr "Filtrer"
+
+#: templates/jed_conges/reliquats.html
+msgid "Previous"
+msgstr "Précédente"
+
+#: templates/jed_conges/reliquats.html
+msgid "Next"
+msgstr "Suivante"
+
+#: templates/jed_conges/reliquats.html
+#, python-format
+msgid "Page %(numero)s of %(total)s"
+msgstr "Page %(numero)s sur %(total)s"

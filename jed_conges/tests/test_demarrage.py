@@ -14,12 +14,12 @@ from django.test import TestCase, override_settings
 
 from jed_conges import reliquats
 from jed_conges.models import RegleTypeConge, SaisieReliquat
-from jed_conges.tests.outils import Monde, attribuer, commande, demander, en_tant_que, type_conge
+from jed_conges.tests.outils import Monde, attribuer, circuit, commande, demander, en_tant_que, type_conge
 from jed_conges.tests.test_circuit import lundi
 from jed_conges.tests.test_recette import approuver_sans_circuit, codes_de_refus
 from leave.forms import AvailableLeaveUpdateForm
 from leave.methods import run_missed_resets
-from leave.models import AvailableLeave
+from leave.models import AvailableLeave, LeaveRequest
 
 
 def piece():
@@ -111,6 +111,31 @@ class DemarrageTests(TestCase):
         self.assertIn("Attributions créées : 0", rapport)
         self.assertEqual(solde(self.monde.agent, "CA").total_leave_days, 2)
 
+    def test_une_attribution_le_dernier_jour_du_mois_credite_ce_mois(self):
+        commande("jed_conges_attribution", "--date", "2027-01-31")
+        self.assertEqual(solde(self.monde.agent, "CA").total_leave_days, 2)
+        acquisition("CA", date(2027, 1, 31))
+        self.assertEqual(solde(self.monde.agent, "CA").total_leave_days, 2)  # pas de double crédit
+        acquisition("CA", date(2027, 2, 27))
+        self.assertEqual(solde(self.monde.agent, "CA").total_leave_days, 2)
+        acquisition("CA", date(2027, 2, 28))
+        self.assertEqual(solde(self.monde.agent, "CA").total_leave_days, 4)
+
+    def test_une_attribution_la_veille_de_la_fin_du_mois_part_de_zero(self):
+        commande("jed_conges_attribution", "--date", "2027-01-30")
+        self.assertEqual(solde(self.monde.agent, "CA").total_leave_days, 0)
+        acquisition("CA", date(2027, 1, 31))
+        self.assertEqual(solde(self.monde.agent, "CA").total_leave_days, 2)
+
+    def test_fevrier_d_une_annee_bissextile_est_credite_le_29(self):
+        commande("jed_conges_attribution", "--date", "2028-02-01")
+        acquisition("CA", date(2028, 2, 28))
+        self.assertEqual(solde(self.monde.agent, "CA").total_leave_days, 0)
+        acquisition("CA", date(2028, 2, 29))
+        self.assertEqual(solde(self.monde.agent, "CA").total_leave_days, 2)
+        acquisition("CA", date(2028, 3, 31))
+        self.assertEqual(solde(self.monde.agent, "CA").total_leave_days, 4)
+
 
 class ReliquatTests(TestCase):
     @classmethod
@@ -163,6 +188,55 @@ class ReliquatTests(TestCase):
     def test_un_reliquat_negatif_est_refuse(self):
         with self.assertRaises(ValidationError):
             self.saisir(-1)
+
+    def test_le_reliquat_se_saisit_par_demi_journee(self):
+        for jours in (0.3, 4.25, 0.1):
+            with self.assertRaises(ValidationError, msg=jours):
+                self.saisir(jours)
+        self.assertFalse(SaisieReliquat.objects.exists())
+        for jours in (4.5, 0.5, 7):
+            self.saisir(jours)
+            self.assertEqual(solde(self.monde.agent, "REL").total_leave_days, jours)
+
+    @override_settings(JED_CONGES_PAS_RELIQUAT=1.0)
+    def test_le_pas_de_saisie_est_un_reglage(self):
+        with self.assertRaises(ValidationError):
+            self.saisir(4.5)
+        self.saisir(4)
+
+    def test_la_piece_est_un_pdf_ou_une_image(self):
+        refusees = (
+            SimpleUploadedFile("validation.exe", b"MZ fictif"),
+            SimpleUploadedFile("validation.html", b"<html>"),
+            SimpleUploadedFile("validation", b"%PDF-1.4 fictif"),  # sans extension
+            SimpleUploadedFile("validation.pdf", b"<html>pas un PDF"),  # contenu qui dément l'extension
+            SimpleUploadedFile("validation.png", b"%PDF-1.4 fictif"),
+        )
+        for fichier in refusees:
+            with self.assertRaises(ValidationError, msg=fichier.name):
+                self.saisir(5, piece=fichier)
+        self.assertFalse(SaisieReliquat.objects.exists())
+        acceptees = (
+            SimpleUploadedFile("validation.PDF", b"%PDF-1.7 fictif"),
+            SimpleUploadedFile("validation.png", b"\x89PNG\r\n\x1a\n fictif"),
+            SimpleUploadedFile("validation.jpg", b"\xff\xd8\xff\xe0 fictif"),
+            SimpleUploadedFile("validation.jpeg", b"\xff\xd8\xff\xe1 fictif"),
+        )
+        for fichier in acceptees:
+            self.saisir(5, piece=fichier)
+        self.assertEqual(SaisieReliquat.objects.count(), 4)
+
+    @override_settings(JED_CONGES_PIECE_TAILLE_MAX_MO=1)
+    def test_la_piece_a_une_taille_maximale(self):
+        trop_grosse = SimpleUploadedFile("validation.pdf", b"%PDF-1.4" + b"0" * (1024 * 1024))
+        with self.assertRaises(ValidationError):
+            self.saisir(5, piece=trop_grosse)
+        self.saisir(5, piece=SimpleUploadedFile("validation.pdf", b"%PDF-1.4" + b"0" * (1024 * 1024 - 8)))
+
+    @override_settings(JED_CONGES_PIECE_EXTENSIONS=["pdf"])
+    def test_les_types_de_piece_sont_un_reglage(self):
+        with self.assertRaises(ValidationError):
+            self.saisir(5, piece=SimpleUploadedFile("validation.png", b"\x89PNG\r\n\x1a\n fictif"))
 
     def test_pas_de_reliquat_sans_date_d_entree_ni_hors_des_ayants_droit(self):
         sans_date = self.monde.employe("Sansdate", entree=None)
@@ -240,6 +314,28 @@ class ReliquatTests(TestCase):
             demander(self.monde.agent, "CA", debut + timedelta(days=7), debut + timedelta(days=8))
         self.assertIn("jed_reliquat_d_abord", codes_de_refus(refus.exception))
 
+    def test_un_reliquat_remis_a_zero_par_les_rh_libere_le_conge_annuel(self):
+        self.saisir(4)
+        annuel = solde(self.monde.agent, "CA")
+        annuel.available_days = 10
+        annuel.save()
+        debut = lundi()
+        with self.assertRaises(ValidationError):
+            demander(self.monde.agent, "CA", debut, debut + timedelta(days=1))
+        self.saisir(0)
+        demande = demander(self.monde.agent, "CA", debut, debut + timedelta(days=1))
+        self.assertEqual(demande.status, "requested")
+
+    def test_un_reliquat_de_plus_de_dix_jours_passe_par_le_directeur(self):
+        self.saisir(20)
+        debut = lundi()
+        courte = demander(self.monde.agent, "REL", debut, debut + timedelta(days=5))
+        self.assertEqual(courte.requested_days, 6)
+        self.assertEqual(circuit(courte), [self.monde.chef, self.monde.rh])
+        longue = demander(self.monde.agent, "REL", debut + timedelta(days=14), debut + timedelta(days=25))
+        self.assertEqual(longue.requested_days, 11)
+        self.assertEqual(circuit(longue), [self.monde.chef, self.monde.rh, self.monde.directeur])
+
     def test_sans_reliquat_le_conge_annuel_se_pose(self):
         annuel = solde(self.monde.agent, "CA")
         annuel.available_days = 10
@@ -272,6 +368,34 @@ class ReliquatTests(TestCase):
         self.saisir(80)
         rapport = commande("jed_conges_controle", "--annee", "2027")
         self.assertIn("Reliquats au-dessus du plafond de report (72 jours) : 1", rapport)
+
+    def test_le_controle_signale_un_reliquat_supprime_apres_une_saisie(self):
+        self.saisir(4)
+        rapport = commande("jed_conges_controle", "--annee", "2027")
+        self.assertIn("Reliquats supprimés après une saisie des RH : 0", rapport)
+        AvailableLeave.objects.filter(pk=solde(self.monde.agent, "REL").pk).delete()
+        rapport = commande("jed_conges_controle", "--annee", "2027")
+        self.assertIn("Reliquats supprimés après une saisie des RH : 1", rapport)
+
+    def test_le_controle_signale_un_reliquat_baisse_sans_conge_pris(self):
+        self.saisir(8)
+        rapport = commande("jed_conges_controle", "--annee", "2027")
+        self.assertIn("Reliquats plus bas que la dernière saisie des RH, congés pris déduits : 0", rapport)
+        # Baisse hors de la saisie des RH (mise à jour en lot de Horilla, API, console).
+        AvailableLeave.objects.filter(pk=solde(self.monde.agent, "REL").pk).update(available_days=3, total_leave_days=3)
+        rapport = commande("jed_conges_controle", "--annee", "2027")
+        self.assertIn("Reliquats plus bas que la dernière saisie des RH, congés pris déduits : 1", rapport)
+
+    def test_le_controle_ne_signale_pas_la_baisse_due_a_un_conge_pris(self):
+        self.saisir(8)
+        debut = lundi()
+        demande = demander(self.monde.agent, "REL", debut, debut + timedelta(days=3))
+        approuver_sans_circuit(demande)
+        self.assertEqual(solde(self.monde.agent, "REL").total_leave_days, 4)
+        self.assertEqual(LeaveRequest.objects.get(pk=demande.pk).status, "approved")
+        rapport = commande("jed_conges_controle", "--annee", "2027")
+        self.assertIn("Reliquats plus bas que la dernière saisie des RH, congés pris déduits : 0", rapport)
+        self.assertIn("Reliquats qui ne correspondent à aucune saisie des RH : 0", rapport)
 
 
 class EcranDesReliquatsTests(TestCase):
@@ -311,3 +435,57 @@ class EcranDesReliquatsTests(TestCase):
         self.assertEqual(self.client.get(f"/conges/reliquats/{saisie.pk}/piece/").status_code, 403)
         self.client.force_login(self.monde.rh.employee_user_id)
         self.assertEqual(self.client.get(f"/conges/reliquats/{saisie.pk}/piece/").status_code, 200)
+
+    def test_sans_connexion_ni_l_ecran_ni_la_piece_ne_sont_servis(self):
+        saisie = reliquats.saisir(self.monde.agent, 3, piece=piece(), auteur=self.monde.rh.employee_user_id)
+        self.client.logout()
+        for adresse in ("/conges/reliquats/", f"/conges/reliquats/{saisie.pk}/piece/"):
+            reponse = self.client.get(adresse)
+            self.assertIn(reponse.status_code, (302, 403), adresse)
+            self.assertNotEqual(reponse.status_code, 200, adresse)
+        reponse = self.client.post(
+            "/conges/reliquats/", {"employe": self.monde.agent.pk, "jours": "6", "piece": piece()}
+        )
+        self.assertIn(reponse.status_code, (302, 403))
+        self.assertEqual(SaisieReliquat.objects.count(), 1)
+
+    def test_par_l_ecran_la_piece_est_obligatoire(self):
+        self.client.force_login(self.monde.rh.employee_user_id)
+        reponse = self.client.post("/conges/reliquats/", {"employe": self.monde.agent.pk, "jours": "6"})
+        self.assertEqual(reponse.status_code, 200)
+        self.assertTrue(reponse.context["formulaire"].errors.get("piece"))
+        self.assertFalse(SaisieReliquat.objects.exists())
+        self.assertEqual(solde(self.monde.agent, "REL").total_leave_days, 0)
+
+    def test_par_l_ecran_un_reliquat_hors_du_pas_ou_une_piece_refusee_reste_sur_le_formulaire(self):
+        self.client.force_login(self.monde.rh.employee_user_id)
+        envois = (
+            {"employe": self.monde.agent.pk, "jours": "0.3", "piece": piece()},
+            {"employe": self.monde.agent.pk, "jours": "6", "piece": SimpleUploadedFile("validation.exe", b"MZ")},
+        )
+        for envoi in envois:
+            reponse = self.client.post("/conges/reliquats/", envoi)
+            self.assertEqual(reponse.status_code, 200)
+            self.assertTrue(reponse.context["formulaire"].errors)
+        self.assertFalse(SaisieReliquat.objects.exists())
+
+    def test_l_historique_est_pagine_et_se_filtre_par_agent(self):
+        auteur = self.monde.rh.employee_user_id
+        for numero in range(55):
+            reliquats.saisir(self.monde.agent, numero % 5, piece=piece(), auteur=auteur)
+        for _numero in range(3):
+            reliquats.saisir(self.monde.chef, 2, piece=piece(), auteur=auteur)
+        self.client.force_login(auteur)
+        premiere = self.client.get("/conges/reliquats/")
+        self.assertEqual(len(premiere.context["saisies"]), 50)
+        self.assertEqual(premiere.context["saisies"].paginator.count, 58)
+        seconde = self.client.get("/conges/reliquats/?page=2")
+        self.assertEqual(len(seconde.context["saisies"]), 8)
+        # Les saisies les plus anciennes restent consultables.
+        plus_ancienne = SaisieReliquat.objects.order_by("saisi_le", "pk").first()
+        self.assertIn(plus_ancienne, list(seconde.context["saisies"]))
+        filtree = self.client.get(f"/conges/reliquats/?agent={self.monde.chef.pk}")
+        self.assertEqual(len(filtree.context["saisies"]), 3)
+        self.assertTrue(all(saisie.employe == self.monde.chef for saisie in filtree.context["saisies"]))
+        self.assertEqual(self.client.get("/conges/reliquats/?page=99").status_code, 200)
+        self.assertEqual(self.client.get("/conges/reliquats/?agent=abc").status_code, 200)

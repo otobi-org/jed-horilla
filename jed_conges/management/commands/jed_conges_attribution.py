@@ -12,11 +12,13 @@ et ne touche pas à un solde existant. Le rapport ne donne que des comptes.
 Aucune attribution n'est datée d'avant le démarrage des congés (réglage
 JED_CONGES_DEMARRAGE) : lancée plus tôt, la commande date tout du démarrage.
 Un type acquis en fin de mois part de zéro ; son premier crédit tombe le
-dernier jour du mois de l'attribution.
+dernier jour du mois de l'attribution. Lancée ce jour-là, la commande donne
+elle-même ce crédit : Horilla ne crédite qu'un solde attribué avant la date du
+crédit, et le mois serait perdu.
 """
 
 from collections import Counter
-from datetime import date
+from datetime import date, timedelta
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
@@ -84,10 +86,11 @@ class Command(BaseCommand):
                         en_place[conge.name] += 1
                         continue
                     en_fin_de_mois = conge.reset and conge.reset_based == "monthly" and conge.reset_day == "last day"
+                    dernier_jour_du_mois = (jour + timedelta(days=1)).month != jour.month
                     AvailableLeave(
                         employee_id=agent,
                         leave_type_id=conge,
-                        available_days=0 if en_fin_de_mois else conge.total_days,
+                        available_days=0 if en_fin_de_mois and not dernier_jour_du_mois else conge.total_days,
                         assigned_date=jour,
                     ).save()
                     creees[conge.name] += 1

@@ -26,6 +26,16 @@
         </div>
     </form>
     <h3>{% trans "History" %}</h3>
+    <form method="get" style="display:flex;gap:.5rem;align-items:center;margin-bottom:.75rem">
+        <label class="oh-label" for="filtre-agent" style="margin:0">{% trans "Employee" %}</label>
+        <select id="filtre-agent" name="agent" class="oh-select" style="max-width:24rem">
+            <option value="">{% trans "All employees" %}</option>
+            {% for employe in agents_de_l_historique %}
+            <option value="{{ employe.pk }}"{% if employe.pk == agent %} selected{% endif %}>{{ employe }}</option>
+            {% endfor %}
+        </select>
+        <button class="oh-btn oh-btn--light" type="submit">{% trans "Filter" %}</button>
+    </form>
     <div class="oh-card" style="padding:1rem;overflow-x:auto">
         <table style="width:100%;border-collapse:collapse">
             <thead>
@@ -53,6 +63,13 @@
                 {% endfor %}
             </tbody>
         </table>
+        {% if saisies.paginator.num_pages > 1 %}
+        <p style="display:flex;gap:1rem;justify-content:flex-end;align-items:center;margin:.75rem 0 0">
+            {% if saisies.has_previous %}<a href="?page={{ saisies.previous_page_number }}{% if agent %}&amp;agent={{ agent }}{% endif %}">{% trans "Previous" %}</a>{% endif %}
+            <span>{% blocktrans with numero=saisies.number total=saisies.paginator.num_pages %}Page {{ numero }} of {{ total }}{% endblocktrans %}</span>
+            {% if saisies.has_next %}<a href="?page={{ saisies.next_page_number }}{% if agent %}&amp;agent={{ agent }}{% endif %}">{% trans "Next" %}</a>{% endif %}
+        </p>
+        {% endif %}
     </div>
     {% endif %}
 </div>

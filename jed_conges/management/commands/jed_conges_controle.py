@@ -17,6 +17,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db.models import Sum
 
+from employee.models import Employee
 from jed_conges.models import RegleTypeConge, SaisieReliquat
 from jed_fiches_poste.models import tout
 from leave.models import AvailableLeave, LeaveRequest
@@ -81,18 +82,19 @@ class Command(BaseCommand):
         """
         Reliquat saisi par les RH : jours restants, plafond de report du type
         qu'il précède (contrôle sans extinction automatique), et soldes qui ne
-        correspondent à aucune saisie (écrits par un import ou par l'API).
+        correspondent pas à la dernière saisie : plus hauts, supprimés, ou plus
+        bas sans congé pris qui l'explique (écrits par un écran de Horilla, un
+        import ou l'API). Les congés pris sont tous ceux de l'agent sur ce type,
+        avant comme après la saisie : une baisse plus petite que les congés pris
+        avant la dernière saisie n'est pas vue.
         """
         detail = []
         for regle in RegleTypeConge.objects.filter(saisie_rh=True).select_related("type_conge"):
             conge = regle.type_conge
-            soldes = [
-                solde
-                for solde in tout(AvailableLeave)
-                .filter(leave_type_id=conge, employee_id__is_active=True)
-                .select_related("employee_id")
-                if solde.total_leave_days > 0
-            ]
+            tous = list(
+                tout(AvailableLeave).filter(leave_type_id=conge, employee_id__is_active=True).select_related("employee_id")
+            )
+            soldes = [solde for solde in tous if solde.total_leave_days > 0]
             ecrire(f"Agents avec un reliquat restant : {len(soldes)}")
             suivant = RegleTypeConge.objects.filter(code=regle.consomme_avant).select_related("type_conge").first()
             plafond = None
@@ -114,9 +116,39 @@ class Command(BaseCommand):
             ecrire(f"Reliquats qui ne correspondent à aucune saisie des RH : {len(sans_saisie)}")
             for solde in sans_saisie:
                 detail.append(self._ligne(solde, conge, "reliquat sans saisie des RH", solde.total_leave_days))
+            presents = {solde.employee_id_id for solde in tous}
+            supprimes = list(
+                tout(Employee).filter(pk__in=[agent for agent in dernieres if agent not in presents], is_active=True)
+            )
+            ecrire(f"Reliquats supprimés après une saisie des RH : {len(supprimes)}")
+            for agent in supprimes:
+                detail.append(
+                    self._ligne_agent(agent, conge, "reliquat supprimé après une saisie des RH", dernieres[agent.pk])
+                )
+            pris = dict(
+                tout(LeaveRequest)
+                .filter(leave_type_id=conge, status__in=PRIS)
+                .values_list("employee_id")
+                .annotate(jours=Sum("requested_days"))
+            )
+            trop_bas = [
+                solde
+                for solde in tous
+                if solde.employee_id_id in dernieres
+                and solde.total_leave_days
+                < round(dernieres[solde.employee_id_id] - (pris.get(solde.employee_id_id) or 0), 3)
+            ]
+            ecrire(f"Reliquats plus bas que la dernière saisie des RH, congés pris déduits : {len(trop_bas)}")
+            for solde in trop_bas:
+                detail.append(
+                    self._ligne(solde, conge, "reliquat plus bas que la dernière saisie des RH", solde.total_leave_days)
+                )
         return detail
 
+    @classmethod
+    def _ligne(cls, solde, conge, constat, jours):
+        return cls._ligne_agent(solde.employee_id, conge, constat, jours)
+
     @staticmethod
-    def _ligne(solde, conge, constat, jours):
-        agent = solde.employee_id
+    def _ligne_agent(agent, conge, constat, jours):
         return [agent.badge_id or "", agent.employee_first_name, agent.employee_last_name or "", conge.name, constat, f"{jours:g}"]

@@ -40,6 +40,8 @@ Toutes les commandes qui écrivent ont `--dry-run`. `jed_conges_controle` n'écr
 | — | `JED_CONGES_TYPES_EMPLOI_STAGIAIRES` | `Stagiaire` |
 | — | `JED_CONGES_DEMARRAGE` | `2027-01-01` (décision du 9 décembre 2026) |
 | — | `JED_CONGES_GROUPE_RH` | `RH` : groupe qui saisit les reliquats |
+| — | `JED_CONGES_PAS_RELIQUAT` | `0.5` : pas de saisie du reliquat, en jours (décision du 10 décembre 2026) |
+| — | `JED_CONGES_PIECE_EXTENSIONS`, `JED_CONGES_PIECE_TAILLE_MAX_MO` | `pdf,jpg,jpeg,png` et `10` : pièce d'un reliquat (décision du 10 décembre 2026) |
 | — | `JED_FERIES_DATES_FIXES` | `par_annee` (ou `recurrent`) |
 
 Après un changement de réglage : rejouer `jed_conges_parametrage`, puis `jed_conges_attribution`, et redémarrer les services.
@@ -70,21 +72,23 @@ Section 8 du document, cas de recette 10 et 11. Plan approuvé par le chef de pr
 | `jed_conges/migrations/0002_reliquat_et_demarrage.py` | Deux champs sur `RegleTypeConge`, table `SaisieReliquat`. Réversible |
 | `jed_conges/reliquats.py` | Saisie du reliquat, contrôle du solde, jours de reliquat restant à poser |
 | `jed_conges/views.py`, `urls.py`, `sidebar.py`, gabarit `reliquats.html` | Écran des RH `/conges/reliquats/` : saisie, historique, pièce |
-| `jed_conges/tests/test_demarrage.py` | 27 tests : cas 10 et 11, attribution, saisie, écran, contrôle |
+| `jed_conges/tests/test_demarrage.py` | 44 tests : cas 10 et 11, attribution, saisie, écran, contrôle (27 au 9 décembre, 17 ajoutés après la relecture du 10) |
 
 - **Paramétrage** : le crédit mensuel du congé annuel passe du 1er au dernier jour du mois (colonne `acquisition`). Le reliquat est un type payé, à solde, sans remise à zéro.
 - **Attribution** : aucune attribution n'est datée d'avant `JED_CONGES_DEMARRAGE` ; lancée en décembre 2026, la commande date tout du 1er janvier 2027. Un type crédité en fin de mois part de zéro. Les agents sans date d'entrée reçoivent le congé annuel, pas le reliquat ni la permission familiale ; ils sont comptés dans le rapport.
-- **Saisie du reliquat** : par les membres du groupe `JED_CONGES_GROUPE_RH` et les administrateurs, agent par agent, pièce obligatoire. La valeur saisie est le reliquat restant et remplace le solde. Chaque saisie laisse une ligne `SaisieReliquat` (auteur, date, avant, après, pièce), qui ne se modifie ni ne se supprime.
-- **Solde protégé** : l'écran de modification des soldes de Horilla refuse de changer un solde de reliquat (contrôle ajouté par `_inherit` sur `leave.AvailableLeave`, sans toucher au cœur).
+- **Saisie du reliquat** : par les membres du groupe `JED_CONGES_GROUPE_RH` et les administrateurs, agent par agent, pièce obligatoire (PDF ou image, 10 Mo au plus ; l'extension et les premiers octets du fichier sont contrôlés), par demi-journée. La valeur saisie est le reliquat restant et remplace le solde. Chaque saisie laisse une ligne `SaisieReliquat` (auteur, date, avant, après, pièce), qui ne se modifie ni ne se supprime.
+- **Solde protégé, en partie** : le formulaire de modification d'un solde de Horilla refuse de changer un solde de reliquat (contrôle ajouté par `_inherit` sur `leave.AvailableLeave`, sans toucher au cœur). La mise à jour en lot, l'ajout de jours, la suppression d'un solde et l'approbation d'une demande d'allocation ne passent pas par ce contrôle (relecture du 10 décembre 2026, par lecture du cœur). Décision du chef de projet du 10 décembre 2026 : ces chemins sont signalés par le contrôle, pas bloqués.
 - **Ordre de consommation** : au dépôt d'une demande de congé annuel, s'il reste du reliquat non posé (solde moins demandes de reliquat en attente), la demande est refusée.
-- **Contrôle annuel** (`jed_conges_controle`) : agents avec un reliquat restant, reliquats au-dessus du plafond de report, reliquats qui ne correspondent à aucune saisie des RH.
+- **Contrôle annuel** (`jed_conges_controle`) : agents avec un reliquat restant, reliquats au-dessus du plafond de report, reliquats plus hauts que la dernière saisie des RH ou sans saisie, reliquats supprimés après une saisie, reliquats plus bas que la dernière saisie une fois déduits les congés pris.
+- **Attribution le dernier jour d'un mois** : la commande donne elle-même le crédit du mois à un type acquis en fin de mois (Horilla ne crédite qu'un solde attribué avant la date du crédit).
 - **Traces en service** : les empreintes écrites le 4 décembre 2026 portent sur les champs d'alors ; elles restent reconnues, les dix types en service se mettent à jour sans `--forcer`.
 
 Limites de cette tâche :
 
 - L'ordre de consommation ne joue qu'au dépôt : une demande de congé annuel déposée avant la saisie du reliquat reste valable ; nul n'en est dispensé, RH comprises.
 - Un congé à cheval sur le reliquat et le congé annuel demande deux demandes.
-- Le solde de reliquat reste modifiable hors des formulaires de Horilla (import de soldes, API, console) : le contrôle annuel le signale, il ne l'empêche pas. Non vérifié : chacun des écrans et des points d'API de Horilla qui écrivent un solde.
+- Le solde de reliquat reste modifiable par plusieurs écrans de Horilla et hors des écrans (import de soldes, API, console) : le contrôle annuel le signale, il ne l'empêche pas. Le contrôle déduit tous les congés pris sur le type, avant comme après la dernière saisie : une baisse plus petite que les congés pris avant cette saisie n'est pas vue. Non vérifié : chacun des écrans et des points d'API de Horilla qui écrivent un solde.
+- Deux saisies simultanées pour le même agent sont mises en file par un verrou sur l'agent ; ce verrou n'a pas été éprouvé par un test de concurrence.
 - Pas de saisie en lot des reliquats : agent par agent, comme le demande le document.
 - Un agent déjà attribué avant ce changement garde son solde et sa date de crédit (le 1er) : `jed_conges_parametrage` le signale. Aucune attribution n'était faite en service au 4 décembre 2026 ; non revérifié depuis.
 - L'agent entré en cours de mois reçoit le mois entier à la fin du mois (écart 6, inchangé).
