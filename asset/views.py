@@ -25,6 +25,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 
+from asset.events import log_event
 from asset.filters import (
     AssetAllocationFilter,
     AssetAllocationReGroup,
@@ -301,7 +302,8 @@ def asset_item_bulk_edit(request, asset_id):
             messages.success(request, _("Asset items updated"))
             return HttpResponse(
                 """<script>$("#reloadMessagesButton").click();
-                document.getElementById("relatedObjectModal").classList.remove("oh-modal--show");</script>"""
+                document.getElementById("relatedObjectModal")
+                    .classList.remove("oh-modal--show");</script>"""
             )
 
     context = {"asset": asset, "formset": formset}
@@ -817,6 +819,10 @@ def asset_request_approve(request, req_id):
 
 
 def reject_request_return(request, asset_request, req_id):
+    """
+    Rejects an asset's pending return request and refreshes whichever
+    page container the rejection was triggered from.
+    """
     if not request.META.get("HTTP_HX_REQUEST"):
         return HorillaRedirect(request)
 
@@ -1000,6 +1006,12 @@ def asset_allocate_return(request, assignment_id):
             asset_return_status = asset_return_form.cleaned_data["return_status"]
             asset_return_date = asset_return_form.cleaned_data["return_date"]
             asset_return_condition = asset_return_form.cleaned_data["return_condition"]
+            log_event(
+                asset,
+                "returned_by",
+                employee=asset_allocation.assigned_to_employee_id,
+                assignment=asset_allocation,
+            )
             AssetServiceRequest.objects.filter(
                 assignment_id=asset_allocation, status__in=["Requested", "In Progress"]
             ).update(status="Returned")
@@ -1909,6 +1921,10 @@ def asset_dashboard_requests(request):
 @hx_request_required
 @permission_required(perm="asset.view_assetassignment")
 def asset_dashboard_allocates(request):
+    """
+    List currently allocated assets held by active employees, for the
+    asset dashboard's allocated-assets panel.
+    """
     asset_allocations = AssetAssignment.objects.filter(
         asset_id__asset_status="In use", assigned_to_employee_id__is_active=True
     )

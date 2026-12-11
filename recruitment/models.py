@@ -574,6 +574,33 @@ class Recruitment(HorillaModel):
             if len(hired_candidate) >= self.vacancy:
                 return True
 
+    def lock_for_shortlisting(self):
+        """
+        Serialise concurrent shortlisting for this recruitment. Call inside
+        ``transaction.atomic`` before ``is_vacancy_filled_for``; it is a no-op
+        where row locks are unsupported (SQLite).
+        """
+        type(self).default.select_for_update().filter(pk=self.pk).first()
+
+    def is_vacancy_filled_for(self, candidate):
+        """
+        Whether shortlisting ``candidate`` would exceed the vacancy. It reads the
+        per-position vacancy (as ``vacancy_progress`` does): a recruitment with
+        one position counts every selected candidate against it, with several
+        only those of the candidate's own position. The candidate's own current
+        selection is not counted against them.
+        """
+        rows = {row["position"]: row["vacancy"] for row in self.vacancy_rows()}
+        hired = self.candidate.filter(hired=True, is_active=True)
+        if candidate.pk:
+            hired = hired.exclude(pk=candidate.pk)
+        if len(rows) == 1:
+            vacancy = next(iter(rows.values()))
+        else:
+            vacancy = rows.get(candidate.job_position_id_id)
+            hired = hired.filter(job_position_id=candidate.job_position_id_id)
+        return bool(vacancy) and hired.count() >= vacancy
+
     def get_or_create_applied_stage(self):
         """
         Return this recruitment's Applied stage, creating it if missing.
@@ -1091,8 +1118,9 @@ class Candidate(HorillaModel):
         """
         Whether the candidate may use the application tracking page right now.
         Access is suspended - not removed; the password is kept - while the
-        candidate is archived or its recruitment is archived or closed, and
-        returns on its own once they are unarchived / reopened.
+        candidate is archived, its recruitment is archived or closed, or
+        Application Tracking is off for its company, and returns on its own
+        once they are unarchived / reopened / the setting is switched on.
         """
         if not self.is_active:
             return False
@@ -1101,7 +1129,7 @@ class Candidate(HorillaModel):
             recruitment.closed or not recruitment.is_active
         ):
             return False
-        return True
+        return self.self_tracking_enabled()
 
     def stage_drop_down(self):
         """
@@ -1265,10 +1293,21 @@ class Candidate(HorillaModel):
 
     def self_tracking_enabled(self):
         """
-        Application tracking actions (view tracking, send invitation) are
-        offered for every candidate, whatever the company's setting says.
+        Whether Application Tracking is switched on for this candidate's company.
+
+        Returns:
+            bool: True only when the company's recruitment setting has it
+            enabled; False when it is off or the company has no setting.
         """
-        return True
+        company_id = (
+            self.recruitment_id.company_id_id if self.recruitment_id_id else None
+        )
+        setting = (
+            RecruitmentGeneralSetting.objects.entire()
+            .filter(company_id_id=company_id)
+            .first()
+        )
+        return bool(setting and setting.candidate_self_tracking)
 
     def resume_pdf(self):
         """
@@ -1534,7 +1573,7 @@ class Candidate(HorillaModel):
         from base.models import EmailLog
 
         return (
-            EmailLog.objects.filter(to__icontains=self.email)
+            EmailLog.objects.filter(to__iexact=self.email)
             .order_by("-created_at")
             .first()
         )
@@ -1582,6 +1621,24 @@ class Candidate(HorillaModel):
     # Rejected ribbon (`canceled`) and `hired` were never set. Naming the method
     # here routes the stage through it, per selected candidate.
     bulk_update_setters = {"stage_id": "set_stage"}
+
+    SHORTLIST_FILLED_MESSAGE = _(
+        "The vacancy for this recruitment is already filled. "
+        "Do you still want to move this candidate to the Shortlisted stage?"
+    )
+
+    def shortlist_needs_confirmation(self, stage):
+        """
+        True when moving this candidate to ``stage`` would shortlist them into a
+        recruitment whose vacancy is already filled, which the user has to
+        confirm. Moves to other stages, and a candidate who is already
+        shortlisted, never need it.
+        """
+        if stage is None or stage.stage_type != "shortlisted":
+            return False
+        if self.stage_id_id == stage.pk and self.hired:
+            return False
+        return stage.recruitment_id.is_vacancy_filled_for(self)
 
     def set_stage(self, stage):
         """

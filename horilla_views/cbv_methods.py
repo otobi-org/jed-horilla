@@ -8,7 +8,7 @@ import uuid
 from datetime import timedelta
 from io import BytesIO
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from django import forms, template
 from django.apps import apps
@@ -51,7 +51,12 @@ from horilla.config import logger
 from horilla.export_safety import safe_cell
 from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import handle_no_permission
-from horilla.week import first_day_of_week, week_start  # noqa: F401 (re-exported)
+from horilla.week import (  # noqa: F401 (first_day_of_week, week_start re-exported)
+    WEEKDAY_NAMES,
+    first_day_of_week,
+    week_start,
+    weekday_position,
+)
 from horilla_views.templatetags.generic_template_filters import getattribute
 
 FIELD_WIDGET_MAP = {
@@ -69,9 +74,9 @@ FIELD_WIDGET_MAP = {
             "cols": 40,
         }
     ),
-    models.IntegerField: forms.NumberInput(attrs={"class": "oh-input w-100"}),
-    models.FloatField: forms.NumberInput(attrs={"class": "oh-input w-100"}),
-    models.DecimalField: forms.NumberInput(attrs={"class": "oh-input w-100"}),
+    models.IntegerField: forms.NumberInput(attrs={"class": "oh-input w-100", "min": 0}),
+    models.FloatField: forms.NumberInput(attrs={"class": "oh-input w-100", "min": 0}),
+    models.DecimalField: forms.NumberInput(attrs={"class": "oh-input w-100", "min": 0}),
     models.EmailField: forms.EmailInput(attrs={"class": "oh-input w-100"}),
     models.DateField: forms.DateInput(
         attrs={"type": "date", "class": "oh-input w-100"}
@@ -568,6 +573,20 @@ def dedupe_single_value_params(query_dict):
     return cleaned
 
 
+def referrer_path(referrer):
+    """
+    The page part of a "referrer" value. Some callers pass the full
+    HTTP_REFERER URL and others a path already, so only drop a scheme and
+    host when there is one: cutting the first three "/"-separated parts off
+    a path leaves just "/".
+    """
+    parts = urlsplit(referrer)
+    if not parts.netloc:
+        return referrer
+    path = parts.path or "/"
+    return f"{path}?{parts.query}" if parts.query else path
+
+
 def saved_filter_path_query(request):
     """
     SavedFilter rows are keyed by the request path that was active when they
@@ -595,14 +614,59 @@ def saved_filter_path_query(request):
     if nav_url:
         path_query |= models.Q(path=nav_url)
 
-    referrer = request.GET.get("referrer", "")
-    if referrer:
-        referrer = "/" + "/".join(referrer.split("/")[3:])
+    referrer = referrer_path(request.GET.get("referrer", ""))
     if referrer:
         app_prefix = "/" + request.path.strip("/").split("/")[0] + "/"
         path_query |= models.Q(referrer=referrer, path__startswith=app_prefix)
 
     return path_query
+
+
+def apply_default_saved_filter(request, query_dict, filter_class):
+    """
+    The filter a list or card view should use: `query_dict`, with the
+    user's default saved filter applied when the request doesn't filter.
+
+    A view opened from its nav bar gets the nav's blank filter form, flagged
+    with "default_filter" on that first load only, so "Clear all" still
+    shows everything. A view loaded with no querystring gets it too.
+    The default is read from the saved urlencode, which keeps every value
+    of a multi-value field. The flag itself is dropped.
+    """
+    from django.http import QueryDict
+
+    from base.methods import eval_validate
+    from horilla_views.models import SavedFilter
+
+    first_load = not query_dict or query_dict.get("default_filter")
+    if "default_filter" in query_dict:
+        query_dict = query_dict.copy()
+        del query_dict["default_filter"]
+    fields = set(filter_class.base_filters) | {"search", "search_field"}
+    if not first_load or any(
+        value not in ("", "unknown")
+        for key in fields
+        for value in query_dict.getlist(key)
+    ):
+        return query_dict
+
+    default_filter = SavedFilter.objects.filter(
+        saved_filter_path_query(request),
+        created_by=request.user,
+        is_default=True,
+    ).first()
+    if not default_filter:
+        return query_dict
+    if default_filter.urlencode:
+        saved = QueryDict(default_filter.urlencode)
+    else:
+        saved = QueryDict("", mutable=True)
+        for key, value in eval_validate(default_filter.filter).items():
+            saved[key] = value
+    query_dict = query_dict.copy()
+    for key in fields & set(saved):
+        query_dict.setlist(key, saved.getlist(key))
+    return query_dict
 
 
 def get_short_uuid(length: int, prefix: str = "hlv"):
@@ -656,6 +720,38 @@ def getmodelattribute(value: models.Model, attr: str):
     return result
 
 
+def weekday_sort_key(model, sort_key: str):
+    """
+    For a sort key that ends on a day-of-week choice field, return a function
+    giving each stored value's place in the week (from first_day_of_week()),
+    so the column sorts Mon, Tue, ... Sun rather than alphabetically.
+    Returns None for any other sort key.
+
+    Day-of-week fields store either the day's name ("monday", as on
+    EmployeeShiftDay.day) or "0" to "6" with Monday = 0 (WEEK_DAYS).
+    """
+    field = None
+    for part in sort_key.split("__"):
+        try:
+            field = model._meta.get_field(part)
+        except (AttributeError, FieldDoesNotExist):
+            return None
+        model = field.related_model
+    keys = {str(key).lower() for key, _label in getattr(field, "flatchoices", [])}
+    if keys == set(WEEKDAY_NAMES):
+        days = {name: number for number, name in enumerate(WEEKDAY_NAMES)}
+    elif keys == {str(number) for number in range(7)}:
+        days = {str(number): number for number in range(7)}
+    else:
+        return None
+
+    def position(value):
+        number = days.get(str(value).lower())
+        return 7 if number is None else weekday_position(number)
+
+    return position
+
+
 def sortby(
     query_dict, queryset, key: str, page: str = "page", is_first_sort: bool = False
 ):
@@ -684,10 +780,14 @@ def sortby(
         none_ids = list(none_queryset.values_list("id", flat=True))
         queryset = queryset.exclude(id__in=none_ids)
 
+    weekday = weekday_sort_key(model, sort_key)
+
     def _sortby(object):
         result = getattribute(object, attr=sort_key)
         if result is None:
             none_ids.append(object.pk)
+        elif weekday:
+            result = weekday(result)
         elif isinstance(result, models.Model):
             result = str(result)
         if isinstance(result, str):
@@ -737,6 +837,7 @@ SAVED_FILTER_CACHE_VOLATILE_PARAMS = {
     "view_id",
     "field",
     "nested_fields",
+    "default_filter",
 }
 
 

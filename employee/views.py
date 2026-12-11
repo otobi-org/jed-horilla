@@ -32,7 +32,7 @@ from django.db import models, transaction
 from django.db.models import F, ProtectedError, Q
 from django.db.models.query import QuerySet
 from django.forms import DateInput, HiddenInput, Select
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -418,6 +418,12 @@ def about_tab(request, pk, **kwargs):
     )
     bank_details = EmployeeBankDetails.objects.filter(employee_id=employee).first()
     work_info = EmployeeWorkInformation.objects.filter(employee_id=employee).first()
+    # add_df is the dynamic fields app's "Add Field" button, not a value to show.
+    custom_fields = [
+        field
+        for field in EmployeeForm(instance=employee).custom_fields()
+        if field.name != "add_df"
+    ]
     return render(
         request,
         "tabs/personal_tab.html",
@@ -427,6 +433,7 @@ def about_tab(request, pk, **kwargs):
             "contracts": contracts,
             "bank_details": bank_details,
             "work_info": work_info,
+            "custom_fields": custom_fields,
         },
     )
 
@@ -448,6 +455,11 @@ def allowances_deductions_tab(request, pk):
     if not employee:
         messages.error(request, _("Employee not found."))
         return HorillaRedirect(request)
+    if getattr(request.user, "employee_get", None) != employee and not (
+        request.user.has_perm("payroll.view_allowance")
+        and request.user.has_perm("payroll.view_deduction")
+    ):
+        return handle_no_permission(request)
     active_contracts = (
         employee.contract_set.filter(contract_status="active").first()
         if apps.is_installed("payroll")
@@ -815,7 +827,15 @@ def update_document_title(request, id):
 
     Returns: return document_tab template
     """
-    document = get_object_or_404(Document, id=id)
+    document = Document.find(id)
+    if document is None:
+        messages.error(request, _("No Document found matching the query."))
+        return HttpResponse("")
+    if not can_access_document(request, document, "horilla_documents.change_document"):
+        messages.error(
+            request, _("You do not have permission to update this document.")
+        )
+        return HttpResponse("")
     name = request.POST.get("title")
     if request.method == "POST":
         document.title = name
@@ -1650,10 +1670,21 @@ def employee_view_new(request):
     work_form = EmployeeWorkInformationForm()
     bank_form = EmployeeBankDetailsForm()
     filter_obj = EmployeeFilter(queryset=Employee.objects.all())
+    additional_step = False
+    if apps.is_installed("additional_info"):
+        from additional_info.integration import has_step
+
+        additional_step = has_step(request)
     return render(
         request,
         "employee/create_form/form_view.html",
-        {"form": form, "work_form": work_form, "bank_form": bank_form, "f": filter_obj},
+        {
+            "form": form,
+            "work_form": work_form,
+            "bank_form": bank_form,
+            "f": filter_obj,
+            "additional_step": additional_step,
+        },
     )
 
 
@@ -1742,6 +1773,7 @@ def employee_view_update(request, obj_id, **kwargs):
         bank_form = EmployeeBankDetailsForm(
             instance=EmployeeBankDetails.objects.filter(employee_id=employee).first()
         )
+        additional_form = None
         if request.POST:
             if request.POST.get("form") == "personal":
                 form = EmployeeForm(request.POST, instance=employee)
@@ -1787,6 +1819,19 @@ def employee_view_update(request, obj_id, **kwargs):
                     instance.employee_id = employee
                     instance.save()
                     messages.success(request, _("Employee bank details updated."))
+            elif request.POST.get("form") == "additional" and apps.is_installed(
+                "additional_info"
+            ):
+                from additional_info.integration import save_form
+
+                additional_form, saved = save_form(request, employee)
+                if saved:
+                    messages.success(request, _("Employee additional info updated."))
+                    additional_form = None
+        if additional_form is None and apps.is_installed("additional_info"):
+            from additional_info.integration import edit_form
+
+            additional_form = edit_form(request, employee)
         # Remember the page the edit form was opened from (list or a profile),
         # so Back returns there; later requests from the form itself reuse it.
         back_session_key = f"employee_edit_back_{obj_id}"
@@ -1817,7 +1862,9 @@ def employee_view_update(request, obj_id, **kwargs):
         )
         submitted_form = request.POST.get("form", "") if request.POST else ""
         active_tab = (
-            submitted_form if submitted_form in ("personal", "work", "bank") else ""
+            submitted_form
+            if submitted_form in ("personal", "work", "bank", "additional")
+            else ""
         )
         response = render(
             request,
@@ -1827,6 +1874,7 @@ def employee_view_update(request, obj_id, **kwargs):
                 "form": form,
                 "work_form": work_form,
                 "bank_form": bank_form,
+                "additional_form": additional_form,
                 "work_info_history": work_info_history,
                 "container_mode": container_mode,
                 "active_tab": active_tab,
@@ -2546,6 +2594,9 @@ def employee_send_invitation(request, emp_id):
     if not employee.employee_user_id:
         messages.error(request, _("This employee has no linked login account."))
         return HorillaRedirect(request)
+    if not employee.get_mail():
+        messages.error(request, _("This employee has no email address."))
+        return HorillaRedirect(request)
 
     sent = send_employee_invitation(employee, request.get_host(), request.is_secure())
     if sent:
@@ -3032,7 +3083,7 @@ def employee_import(request):
                     user = HorillaUser.objects.create_user(
                         username=email,
                         email=email,
-                        password=str(phone).strip(),
+                        password=generate_random_password(),
                         is_superuser=False,
                     )
                     employee = Employee()
@@ -3258,20 +3309,6 @@ def work_info_import(request):
     )
 
 
-def _to_excel_bold_header(data_frame, response):
-    """Write `data_frame` to `response` as xlsx with a bold header row.
-
-    Newer pandas no longer styles the header row, so bold it with openpyxl.
-    """
-    from openpyxl.styles import Font
-
-    with pd.ExcelWriter(response, engine="openpyxl") as writer:
-        data_frame.to_excel(writer, index=False)
-        bold = Font(bold=True)
-        for cell in writer.sheets["Sheet1"][1]:
-            cell.font = bold
-
-
 @login_required
 @manager_can_enter("employee.view_employee")
 def work_info_export(request):
@@ -3324,14 +3361,40 @@ def work_info_export(request):
             if instance_ids:
                 employees = employees.filter(pk__in=instance_ids)
 
-    prefetch_fields = list(set(f.split("__")[0] for f in selected_fields if "__" in f))
+    # The additional fields the export may carry, as ``{column value: field}``.
+    info_fields = {}
+    if apps.is_installed("additional_info"):
+        from additional_info.integration import export_fields
+
+        info_fields = {
+            column: field
+            for column, field in export_fields().items()
+            if column in selected_fields
+        }
+
+    prefetch_fields = list(
+        set(
+            f.split("__")[0]
+            for f in selected_fields
+            if "__" in f and f not in info_fields
+        )
+    )
     if prefetch_fields:
         employees = employees.select_related(*prefetch_fields)
 
     excel_columns_map = dict(excel_columns)
+    excel_columns_map.update(
+        {column: field.label for column, field in info_fields.items()}
+    )
+    used_names = set()
     for value in selected_fields:
         if value in excel_columns_map:
-            selected_columns.append((value, excel_columns_map[value]))
+            name = str(excel_columns_map[value])
+            # A column is keyed by its heading, so two with one heading would overwrite each other.
+            while name in used_names:
+                name = f"{name} (2)"
+            used_names.add(name)
+            selected_columns.append((value, name))
 
     date_format = "YYYY-MM-DD"
     user = request.user
@@ -3344,8 +3407,19 @@ def work_info_export(request):
                 date_format = company.date_format
 
     employees_data = {column_name: [] for _, column_name in selected_columns}
+    employees = list(employees)
+    info_cells = {}
+    if info_fields:
+        from additional_info.integration import export_cells
+
+        info_cells = export_cells([e.pk for e in employees], info_fields, request)
     for employee in employees:
         for column_value, column_name in selected_columns:
+            if column_value in info_fields:
+                employees_data[column_name].append(
+                    info_cells.get(employee.pk, {}).get(column_value, "")
+                )
+                continue
             if column_value in field_overrides:
                 column_value = field_overrides[column_value]
 
@@ -3379,12 +3453,25 @@ def work_info_export(request):
                 data = _("No")
 
             employees_data[column_name].append(data)
-    data_frame = pd.DataFrame(data=employees_data)
-    response = HttpResponse(content_type="application/ms-excel")
-    response["Content-Disposition"] = 'attachment; filename="employee_export.xlsx"'
-    _to_excel_bold_header(data_frame, response)
+    headers = list(employees_data)
+    if not headers:
+        return HttpResponseBadRequest(_("Select at least one column to export."))
+    rows = [list(row) for row in zip(*employees_data.values())]
 
-    return response
+    # The standard export file's styled header over the rows, without the title block: this is a
+    # list of employees to work with, and every column is as wide as it needs to be.
+    from horilla.horilla_middlewares import ExportOptionsMiddleware
+    from horilla_views.views import render_export_file
+
+    file_name = (
+        ExportOptionsMiddleware._clean_name(
+            request.GET.get("hlv_export_name")
+            or request.POST.get("hlv_export_name")
+            or ""
+        )
+        or "employee_export"
+    )
+    return render_export_file(request, "xlsx", file_name, headers, rows, titled=False)
 
 
 def birthday():
@@ -4504,15 +4591,21 @@ def employee_get_mail_log(request, pk=None):
     """
     This method is used to track mails sent along with the status
     """
-    employee = Employee.objects.filter(id=pk).first() if pk else None
+    employee = None
+    if pk:
+        employee = filtersubordinatesemployeemodel(
+            request, Employee.objects.filter(id=pk), "employee.view_employee"
+        ).first()
     if not employee:
         messages.error(request, _("Employee not found."))
         return HorillaRedirect(request)
-    tracked_mails = EmailLog.objects.filter(to__icontains=employee.email)
+    tracked_mails = EmailLog.objects.none()
+    if employee.email:
+        tracked_mails = EmailLog.objects.filter(to__iexact=employee.email)
     try:
         if employee.employee_work_info and employee.employee_work_info.email:
             tracked_mails = tracked_mails | EmailLog.objects.filter(
-                to__icontains=employee.employee_work_info.email
+                to__iexact=employee.employee_work_info.email
             )
         tracked_mails = tracked_mails.order_by("-created_at")
 

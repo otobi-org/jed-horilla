@@ -80,7 +80,9 @@ class Employee(models.Model):
         ("married", _("Married")),
         ("divorced", _("Divorced")),
     )
-    badge_id = models.CharField(max_length=50, null=True, blank=True)
+    badge_id = models.CharField(
+        max_length=50, null=True, blank=True, verbose_name=_("Badge ID")
+    )
     employee_user_id = models.OneToOneField(
         HorillaUser,
         on_delete=models.CASCADE,
@@ -98,8 +100,8 @@ class Employee(models.Model):
     employee_profile = models.ImageField(
         upload_to=upload_path, null=True, blank=True, verbose_name=_("Profile Image")
     )
-    email = models.EmailField(max_length=254, unique=True)
-    phone = models.CharField(max_length=25, validators=[phone_validator])
+    email = models.EmailField(max_length=254, unique=True, null=True, blank=True)
+    phone = models.CharField(max_length=25, blank=True, validators=[phone_validator])
     address = models.TextField(max_length=200, blank=True, null=True)
     country = models.CharField(max_length=100, blank=True, null=True)
     state = models.CharField(max_length=100, null=True, blank=True)
@@ -107,7 +109,7 @@ class Employee(models.Model):
     zip = models.CharField(max_length=20, null=True, blank=True, verbose_name=_("Zip"))
     dob = models.DateField(null=True, blank=True, verbose_name=_("Date of Birth"))
     gender = models.CharField(
-        max_length=10, null=True, choices=choice_gender, default="male"
+        max_length=10, null=True, blank=True, choices=choice_gender
     )
     qualification = models.CharField(max_length=50, blank=True, null=True)
     experience = models.IntegerField(null=True, blank=True)
@@ -166,6 +168,13 @@ class Employee(models.Model):
                     errors[field.name] = ValidationError(
                         _("Potential XSS content detected.")
                     )
+
+        # Run Django's own field validation too (validators=[...], choices, blank
+        # rules); skipping it left every model-level validator inert.
+        try:
+            super().clean_fields(exclude=exclude)
+        except ValidationError as e:
+            errors = e.update_error_dict(errors)
 
         if errors:
             raise ValidationError(errors)
@@ -254,19 +263,15 @@ class Employee(models.Model):
 
     def get_shift_schedule(self):
         """
-        This method is used to check if the employee has a shift assigned
-        """
-        from base.methods import is_holiday
+        This method is used to find the shift the employee works today in the roster.
 
-        today = datetime.today().date()
-        if is_holiday(today, self):
-            return None
-        shift = self.get_shift()
-        day = datetime.today().strftime("%A").lower()
-        if not shift:
-            return None
-        schedule = shift.employeeshiftschedule_set.filter(day__day=day).first()
-        return schedule if schedule else None
+        Returns:
+            the ResolvedDay of today, or None on a non-working day or without a shift.
+        """
+        from base.models import Roster
+
+        resolved = Roster.day_info(self, datetime.today().date())
+        return resolved if resolved.is_working and resolved.shift else None
 
     def get_mail(self):
         """
@@ -275,10 +280,13 @@ class Employee(models.Model):
         """
         work_info = getattr(self, "employee_work_info", None)
         work_email = getattr(work_info, "email", None)
-        return work_email if work_email is not None else self.email
+        return work_email or self.email or None
 
     def get_email(self):
-        return self.get_mail()
+        """
+        The employee's email for display; blank when they have none
+        """
+        return self.get_mail() or ""
 
     def get_work_type(self):
         """
@@ -306,6 +314,20 @@ class Employee(models.Model):
         if self.employee_profile and default_storage.exists(self.employee_profile.name):
             return self.employee_profile.url
         return static("images/ui/default_avatar.jpg")
+
+    def punch_treatment_col(self):
+        """The punch treatment column of the Punch Treatments list: a select that saves on change."""
+        from base.models import PunchTreatment
+
+        own = getattr(self, "punch_treatment", None)
+        return render_template(
+            path="attendance/settings/_punch_treatment_cell.html",
+            context={
+                "instance": self,
+                "mode": own.mode if own else PunchTreatment.DEFAULT_MODE,
+                "choices": PunchTreatment.MODE_CHOICES,
+            },
+        )
 
     def get_active_status(self):
         """
@@ -712,7 +734,6 @@ class Employee(models.Model):
         Recruitment model
         """
 
-        unique_together = ("employee_first_name", "employee_last_name", "email")
         permissions = (
             ("change_ownprofile", "Update own profile"),
             ("view_ownprofile", "View Own Profile"),
@@ -745,10 +766,11 @@ class Employee(models.Model):
         """
         from base.models import EmailLog
 
+        mail = self.get_mail()
+        if not mail:
+            return None
         return (
-            EmailLog.objects.filter(to__icontains=self.get_mail())
-            .order_by("-created_at")
-            .first()
+            EmailLog.objects.filter(to__iexact=mail).order_by("-created_at").first()
         )
 
     def get_subordinate_employees(self):
@@ -824,6 +846,8 @@ class Employee(models.Model):
                 )
 
     def save(self, *args, **kwargs):
+        # No email is stored as NULL, so any number of employees can have none
+        self.email = self.email or None
         self.full_clean()
         super().save(*args, **kwargs)
 
@@ -842,19 +866,20 @@ class Employee(models.Model):
             # HorillaUser can already own it as a username -- e.g. an
             # orphaned account left behind by a deleted employee. Fall back
             # to a random username rather than crashing on the uniqueness
-            # constraint; email stays the real address either way.
-            if HorillaUser.objects.filter(username=username).exists():
+            # constraint; email stays the real address either way. An
+            # employee without an email gets a random username too.
+            if not username or HorillaUser.objects.filter(username=username).exists():
                 username = generate_unique_fallback_username()
 
             user = HorillaUser.objects.create_user(
                 username=username,
-                email=self.email,
+                email=self.email or "",
                 password=password,
                 is_new_employee=True,
             )
             if not user:
                 user = HorillaUser.objects.create_user(
-                    username=username, email=self.email, password=password
+                    username=username, email=self.email or "", password=password
                 )
             self.employee_user_id = user
             # default permissions

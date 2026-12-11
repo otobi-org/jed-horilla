@@ -37,12 +37,20 @@ import contextlib
 import datetime
 import random
 import re
+import unicodedata
 
 from django.core.files.base import ContentFile
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 
 EMPLOYEES_PER_COMPANY = 30
+
+
+def ascii_fold(text):
+    """``Müller`` as ``Muller``: an email address takes only plain letters."""
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+
+
 NORTHWIND = "Northwind Technologies Inc."
 MERIDIAN = "Meridian Industries GmbH"
 # Monthly gross wage per company, in that company's own market (USD / EUR).
@@ -1689,7 +1697,7 @@ class ExtrasMixin:
                     "limit_leave": True,
                     "total_days": total,
                     "count": total,
-                    "period_in": "year",
+                    "period_in": "day",
                     "reset": True,
                     "reset_based": "yearly",
                     "reset_month": str(reset_month),
@@ -2309,11 +2317,11 @@ class ExtrasMixin:
     # -- base ---------------------------------------------------------------
 
     def _base_extras_for(self, company, employees, today, default_shift):
+        from base.demo_data.modules.roster_scenarios import seed_company_roster
         from base.models import (
             Announcement,
             AnnouncementComment,
             AnnouncementView,
-            Roster,
             ShiftRequest,
             ShiftRequestComment,
             TrackLateComeEarlyOut,
@@ -2358,31 +2366,15 @@ class ExtrasMixin:
                 comment=REQUEST_COMMENTS[(i + 1) % len(REQUEST_COMMENTS)],
             )
 
-        # This week's and next week's roster for the first 12 employees.
-        works = {
-            w.employee_id_id: w
-            for w in EmployeeWorkInformation.objects.filter(employee_id__in=employees)
-        }
-        monday = today - datetime.timedelta(days=today.weekday())
-        count = 0
-        for employee in employees[:12]:
-            work = works.get(employee.pk)
-            if not work or not work.department_id:
-                continue
-            for offset in range(14):  # this week and next
-                day = monday + datetime.timedelta(days=offset)
-                Roster.objects.create(
-                    employee=employee,
-                    date=day,
-                    shift=work.shift_id,
-                    department=work.department_id,
-                    is_published=True,
-                    is_off=day.weekday() >= 5,
-                    notes="Weekly off" if day.weekday() >= 5 else "",
-                )
-                count += 1
+        infos = EmployeeWorkInformation.objects.filter(
+            employee_id__in=employees,
+            shift_id__isnull=False,
+            department_id__isnull=False,
+        ).order_by("employee_id")
+        outcome = seed_company_roster(infos, today)
         self.stdout.write(
-            f"  Base extras: announcement views/comments, request comments, {count} roster rows"
+            "  Base extras: announcement views/comments, request comments, "
+            f"{outcome['rows']} roster rows, {outcome['attendance']} roster attendance rows"
         )
 
     # -- assets / payroll ----------------------------------------------------
@@ -4540,7 +4532,7 @@ class Command(ExtrasMixin, BaseCommand):
                     recruitment_id=recruitment,
                     job_position_id=position,
                     stage_id=stages[stage_type],
-                    email=f"{first}.{last}.{recruitment.pk}.{i}@example.com".lower(),
+                    email=f"{ascii_fold(first)}.{ascii_fold(last)}.{recruitment.pk}.{i}@example.com".lower(),
                     mobile=f"{location[2]}{recruitment.pk % 100:02d}{i:02d}{(i * 37) % 1000:03d}",
                     gender="female" if (i + r) % 2 else "male",
                     source=RECRUITMENT_SOURCES[(i + r) % len(RECRUITMENT_SOURCES)],

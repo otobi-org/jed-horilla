@@ -22,11 +22,13 @@ class YourForm(forms.Form):
 """
 
 import logging
+import os
 import re
 from datetime import date, datetime
 from typing import Any
 
 from django import forms
+from django.apps import apps
 from django.db.models import Q
 from django.forms import DateInput, TextInput
 from django.template.loader import render_to_string
@@ -55,6 +57,19 @@ from horilla_widgets.widgets.horilla_multi_select_field import HorillaMultiSelec
 from horilla_widgets.widgets.select_widgets import HorillaMultiSelectWidget
 
 logger = logging.getLogger(__name__)
+
+# Uploads with these extensions are refused (executable / active content).
+BLOCKED_UPLOAD_EXTENSIONS = {
+    ".html",
+    ".htm",
+    ".js",
+    ".svg",
+    ".xml",
+    ".php",
+    ".py",
+    ".sh",
+    ".exe",
+}
 
 
 class ModelForm(forms.ModelForm):
@@ -128,6 +143,8 @@ class ModelForm(forms.ModelForm):
                         "placeholder": _(field.label.title()) if field.label else "",
                     }
                 )
+                if isinstance(widget, forms.NumberInput):
+                    widget.attrs.setdefault("min", 0)
 
             # Select fields
             elif isinstance(widget, forms.Select):
@@ -225,6 +242,31 @@ class EmployeeForm(ModelForm):
             "dob": TextInput(attrs={"type": "date", "id": "dob"}),
         }
 
+    PLACED_FIELDS = frozenset(
+        {
+            "address",
+            "badge_id",
+            "children",
+            "city",
+            "country",
+            "dob",
+            "email",
+            "emergency_contact",
+            "emergency_contact_name",
+            "emergency_contact_relation",
+            "employee_first_name",
+            "employee_last_name",
+            "employee_profile",
+            "experience",
+            "gender",
+            "marital_status",
+            "phone",
+            "qualification",
+            "state",
+            "zip",
+        }
+    )
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["email"].widget.attrs["autocomplete"] = "email"
@@ -246,9 +288,18 @@ class EmployeeForm(ModelForm):
         context = {"form": self}
         return render_to_string("employee/create_form/personal_info_as_p.html", context)
 
+    def custom_fields(self):
+        """
+        Fields the add and edit templates don't place by hand, such as dynamic
+        fields; employee/create_form/custom_fields.html shows them.
+        """
+        return [self[name] for name in self.fields if name not in self.PLACED_FIELDS]
+
     def clean(self):
         super().clean()
-        email = self.cleaned_data["email"]
+        email = self.cleaned_data.get("email")
+        if not email:
+            return
         query = Employee.objects.entire().filter(email=email)
         if self.instance and self.instance.id:
             query = query.exclude(id=self.instance.id)
@@ -644,6 +695,17 @@ class EmployeeExportExcelForm(forms.Form):
         ],
     )
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # The additional fields are an admin's to add and remove, so they are read when the form is
+        # built, not when the module is imported.
+        extra = []
+        if apps.is_installed("additional_info"):
+            from additional_info.integration import export_fields
+
+            extra = [(column, field.label) for column, field in export_fields().items()]
+        self.fields["selected_fields"].choices = list(excel_columns) + extra
+
 
 class BulkUpdateFieldForm(forms.Form):
     update_fields = forms.MultipleChoiceField(
@@ -680,6 +742,20 @@ class EmployeeNoteForm(ModelForm):
         super().__init__(*args, **kwargs)
         self.fields["note_files"] = MultipleFileField(label="files")
         self.fields["note_files"].required = False
+
+    def clean_note_files(self):
+        """
+        Reject executable / active-content uploads, matching the check the
+        add-more-files route applies to the same NoteFiles storage.
+        """
+        for uploaded in self.files.getlist("note_files"):
+            ext = os.path.splitext(uploaded.name)[1].lower()
+            if ext in BLOCKED_UPLOAD_EXTENSIONS:
+                raise forms.ValidationError(
+                    _("File type %(ext)s is not allowed for security reasons.")
+                    % {"ext": ext}
+                )
+        return self.cleaned_data.get("note_files")
 
     def save(self, commit: bool = ...) -> Any:
         attachement = []
@@ -823,6 +899,10 @@ class BonusPointAddForm(ModelForm):
         widgets = {
             "reason": forms.TextInput(attrs={"required": "required"}),
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["points"].widget.attrs.pop("min", None)
 
 
 class BonusPointRedeemForm(ModelForm):

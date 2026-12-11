@@ -3255,12 +3255,20 @@ def open_recruitments(request):
 
 def recruitment_details(request, id):
     """
-    This method is used to render the recruitment details page.
+    This method is used to render the recruitment details sidebar fragment.
 
     Public/unauthenticated visitors can view this (it's reached from the
     public open-recruitments page); recruitment_details.html itself gates
     the sensitive applied/capacity numbers behind
     perms.recruitment.view_recruitment.
+
+    A top-level browser navigation (Sec-Fetch-Mode: navigate) is redirected
+    to the open-recruitments page. If the recruitment does not exist or is
+    closed, an error message is shown and the user is redirected back.
+
+    Args:
+        request: The HTTP request.
+        id: Primary key of the recruitment to display.
     """
     # This endpoint returns only the sidebar fragment loaded via HTMX from
     # the open-recruitments page; a genuine top-level browser navigation
@@ -3268,12 +3276,15 @@ def recruitment_details(request, id):
     # real public page instead of a bare "Method Not Allowed" error.
     if request.headers.get("Sec-Fetch-Mode") == "navigate":
         return redirect(reverse("open-recruitments"))
-    recruitment = Recruitment.default.filter(id=id).first()
-    if not recruitment:
+    # The same rule as the public listing: open, published and active.
+    recruitment_obj = Recruitment.default.filter(
+        id=id, closed=False, is_published=True, is_active=True
+    ).first()
+    if not recruitment_obj:
         messages.error(request, _("Recruitment not found."))
         return HorillaRedirect(request)
     context = {
-        "recruitment": recruitment,
+        "recruitment": recruitment_obj,
     }
     return render(request, "recruitment/recruitment_details.html", context)
 
@@ -3289,7 +3300,7 @@ def get_mail_log(request, pk):
     if not candidate_obj:
         return HorillaRedirect(request, message=_("Candidate not found."))
 
-    tracked_mails = EmailLog.objects.filter(to__icontains=candidate_obj.email).order_by(
+    tracked_mails = EmailLog.objects.filter(to__iexact=candidate_obj.email).order_by(
         "-created_at"
     )
     return render(
@@ -3514,6 +3525,9 @@ def candidate_send_invitation(request, cand_id):
         return reload_messages
     if not candidate.email:
         messages.error(request, _("The candidate has no email address."))
+        return reload_messages
+    if not candidate.self_tracking_enabled():
+        messages.error(request, _("Application Tracking is disabled for this company."))
         return reload_messages
 
     password = Candidate.generate_portal_password()
