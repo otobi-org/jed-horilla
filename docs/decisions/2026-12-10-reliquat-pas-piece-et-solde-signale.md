@@ -16,4 +16,10 @@
 
 ## Limite du signalement
 
-Le contrôle déduit tous les congés pris par l'agent sur le type, avant comme après la dernière saisie. Une baisse plus petite que les congés pris avant cette saisie n'est pas vue. Les quatre chemins de Horilla cités ont été établis par lecture du cœur, pas en les exécutant.
+Le contrôle déduit tous les congés pris par l'agent sur le type, avant comme après la dernière saisie : une baisse au plus égale aux congés pris avant cette saisie n'est pas vue. Exemple : saisie de 8, congé de 4, nouvelle saisie de 6, puis baisse hors saisie de 6 à 2 ; aucun constat.
+
+Une hausse est comparée à la valeur saisie, sans déduire les congés pris : une hausse au plus égale aux congés pris depuis la dernière saisie n'est pas vue. Exemple : saisie de 8, congé approuvé de 3 (solde 5), puis ajout de 3 jours par un écran de Horilla (solde 8) ; aucun constat. Corriger ces deux limites suppose de dater chaque congé par rapport à la saisie : à trancher par le chef de projet.
+
+Un congé approuvé avant la dernière saisie, puis annulé ou refusé après, est recrédité par Horilla : le solde dépasse la saisie et sort en « reliquat sans saisie des RH » sans qu'aucune écriture soit irrégulière.
+
+Ces limites et ce faux positif sont établis par lecture du code (relecture du 10 décembre 2026), non exécutés. Les quatre chemins de Horilla cités ont été établis par lecture du cœur, pas en les exécutant.

@@ -85,8 +85,9 @@ class Command(BaseCommand):
         correspondent pas à la dernière saisie : plus hauts, supprimés, ou plus
         bas sans congé pris qui l'explique (écrits par un écran de Horilla, un
         import ou l'API). Les congés pris sont tous ceux de l'agent sur ce type,
-        avant comme après la saisie : une baisse plus petite que les congés pris
-        avant la dernière saisie n'est pas vue.
+        avant comme après la saisie : une baisse au plus égale aux congés pris
+        avant la dernière saisie n'est pas vue. Une hausse est comparée à la
+        valeur saisie : au plus égale aux congés pris depuis, elle n'est pas vue.
         """
         detail = []
         for regle in RegleTypeConge.objects.filter(saisie_rh=True).select_related("type_conge"):

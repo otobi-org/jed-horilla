@@ -25,7 +25,7 @@ Les congés démarrent le 1er janvier 2027 (réglage `JED_CONGES_DEMARRAGE`). L'
 - Échéance fixée par le document : 31 mars 2027.
 - Un agent sans date d'entrée dans son dossier ne peut pas recevoir de reliquat : renseigner d'abord la date.
 - Tant qu'il reste du reliquat, l'agent le pose avant tout congé annuel, avec le type « Reliquat antérieur à 2027 ».
-- Le formulaire de modification d'un solde de Horilla refuse de changer un solde de reliquat. Les autres chemins de Horilla ne sont pas bloqués : mise à jour en lot des soldes, ajout de jours (« Add Available Days »), suppression d'un solde, approbation d'une demande d'allocation, import, API. Ne pas s'en servir pour un reliquat. `jed_conges_controle` signale un reliquat plus haut que la dernière saisie, supprimé, ou plus bas sans congé pris qui l'explique (décision du 10 décembre 2026 : signaler, sans bloquer).
+- Le formulaire de modification d'un solde de Horilla refuse de changer un solde de reliquat. Les autres chemins de Horilla ne sont pas bloqués : mise à jour en lot des soldes, ajout de jours (« Add Available Days »), suppression d'un solde, approbation d'une demande d'allocation, import, API. Ne pas s'en servir pour un reliquat. `jed_conges_controle` signale un reliquat plus haut que la dernière saisie, supprimé, ou plus bas sans congé pris qui l'explique (décision du 10 décembre 2026 : signaler, sans bloquer). Ce contrôle ne voit pas tout : une hausse au plus égale aux congés pris depuis la dernière saisie, ou une baisse au plus égale aux congés pris avant elle, lui échappent ; un congé annulé après une saisie peut sortir à tort en « reliquat sans saisie des RH ». Détail dans `docs/decisions/2026-12-10-reliquat-pas-piece-et-solde-signale.md`.
 
 ## Changer une décision D1 à D7
 

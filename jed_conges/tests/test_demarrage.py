@@ -488,4 +488,6 @@ class EcranDesReliquatsTests(TestCase):
         self.assertEqual(len(filtree.context["saisies"]), 3)
         self.assertTrue(all(saisie.employe == self.monde.chef for saisie in filtree.context["saisies"]))
         self.assertEqual(self.client.get("/conges/reliquats/?page=99").status_code, 200)
-        self.assertEqual(self.client.get("/conges/reliquats/?agent=abc").status_code, 200)
+        for valeur in ("abc", "²", "-1", "1e3", "9" * 40):  # « ² » : chiffre pour isdigit(), pas pour int()
+            reponse = self.client.get("/conges/reliquats/", {"agent": valeur})
+            self.assertEqual(reponse.status_code, 200, valeur)

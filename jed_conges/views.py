@@ -46,7 +46,7 @@ class SaisieReliquatForm(forms.Form):
         help_text=gettext_lazy(
             "Days earned and not taken, still to be taken today. This value replaces the current balance."
         ),
-        widget=forms.NumberInput(attrs={"step": "0.5", "class": "oh-input w-100"}),
+        widget=forms.NumberInput(attrs={"class": "oh-input w-100"}),  # le pas vient du réglage, dans __init__
     )
     piece = forms.FileField(label=gettext_lazy("Document validated by the employee"))
 
@@ -90,7 +90,8 @@ def liste(request):
     )
     saisies = SaisieReliquat.objects.select_related("employe", "auteur")
     agent = request.GET.get("agent", "")
-    agent = int(agent) if agent.isdigit() else None
+    # isdigit() accepte des chiffres que int() refuse (« ² ») : ASCII seulement, et une taille de clé plausible.
+    agent = int(agent) if agent.isascii() and agent.isdigit() and len(agent) <= 9 else None
     if agent is not None:
         saisies = saisies.filter(employe_id=agent)
     contexte = {
