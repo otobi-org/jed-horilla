@@ -20,6 +20,7 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext
 from django.views.decorators.http import require_POST
 from xlsxwriter.utility import xl_range
 
@@ -37,13 +38,15 @@ from attendance.methods.default_range import (
     start_day_choices,
     user_company,
 )
-from attendance.methods.leave_days import (  # noqa: F401  (re-exported: the week-off rule is used here and in tests)
-    company_week_off_dates,
-    employee_week_off_dates,
+from attendance.methods.leave_days import (
     excluded_dates,
     exclusion_sets,
+    preload,
+    preloaded,
+    shared,
+    shared_calendar_data,
 )
-from attendance.methods.utils import real_overtime_seconds
+from attendance.methods.utils import format_time, real_overtime_seconds, strtime_seconds
 from attendance.models import (
     Attendance,
     AttendanceDailyHours,
@@ -53,10 +56,9 @@ from attendance.models import (
 from base.methods import (
     employees_in_scope,
     filtersubordinatesemployeemodel,
-    get_company_leave_dates,
-    get_holiday_dates,
     get_working_days,
     paginator_qry,
+    resolve_days,
 )
 from base.models import (
     Company,
@@ -130,7 +132,10 @@ def split_label(resolution):
     halves = parse_split(resolution)
     if not halves:
         return str(resolution)
-    return " + ".join(f"{_('Half')} {SPLIT_HALVES[code][1]}" for code in halves)
+    # One phrase, so a language can put "half" where it goes, or leave it out.
+    return " + ".join(
+        str(_("Half %(status)s") % {"status": SPLIT_HALVES[code][1]}) for code in halves
+    )
 
 
 def regularizes(resolution):
@@ -151,6 +156,41 @@ def overtime_eligibility(overtime_seconds, condition):
         else 0
     )
     return overtime_seconds > 0 and overtime_seconds >= minimum, minimum
+
+
+def day_has_happened(day):
+    """
+    Whether ``day`` has happened: today or before. A day after today is still to come: the
+    summary draws it as Upcoming and doesn't count what is on it yet, apart from leave,
+    holidays and week offs, which are known ahead.
+    """
+    return day <= datetime.date.today()
+
+
+def day_hours(row):
+    """
+    ``(worked, required)``: the seconds an attendance row is judged by, its time at work
+    against its minimum hours. ``row`` holds an attendance's ``_CAL_ATTENDANCE_FIELDS``.
+    """
+    worked = row.get("at_work_second") or 0
+    required = strtime_seconds(row["minimum_hour"]) if row.get("minimum_hour") else 0
+    return worked, required
+
+
+def day_type(worked, required, grace, clocked_out):
+    """
+    How much of a day was worked: "full", "half" (half the required hours or more, less
+    the grace time), "short", or "mo" (short with no clock-out: a missing punch). A day
+    with no required hours is always "full".
+    """
+    if required <= 0:
+        return "full"
+    effective = max(0, required - grace)
+    if worked >= effective:
+        return "full"
+    if worked >= effective / 2:
+        return "half"
+    return "short" if clocked_out else "mo"
 
 
 def _day_overtime(emp, day, attendance, cap):
@@ -741,6 +781,42 @@ def _count_leave_days_in_range(leave_qs, from_date, to_date, off_dates):
 # ---------------------------------------------------------------------------
 
 
+def _expected_secs(resolved_day):
+    """
+    The seconds a resolved roster day expects an employee to work.
+
+    Parameters:
+        resolved_day: a ResolvedDay.
+
+    Returns:
+        the minimum working hours as seconds, or 8 hours when the day has none.
+    """
+    from attendance.methods.utils import strtime_seconds
+
+    minimum = strtime_seconds(resolved_day.min_hours) if resolved_day.min_hours else 0
+    return minimum or 28800
+
+
+def _day_times(resolved_day, worked_shift_id=None):
+    """
+    The start and end times of a resolved roster day.
+
+    Parameters:
+        resolved_day: a ResolvedDay.
+        worked_shift_id: id of the shift the day was worked on, if recorded.
+
+    Returns:
+        tuple of (start, end), or None when the day has no times or was worked on a
+        shift other than the roster's.
+    """
+    roster_shift_id = resolved_day.shift.pk if resolved_day.shift else None
+    if worked_shift_id and worked_shift_id != roster_shift_id:
+        return None
+    if resolved_day.start and resolved_day.end:
+        return (resolved_day.start, resolved_day.end)
+    return None
+
+
 def build_monthly_summary(from_date, to_date, employee_qs):
     """
     Compute per-employee attendance summary for [from_date, to_date].
@@ -760,22 +836,6 @@ def build_monthly_summary(from_date, to_date, employee_qs):
     # -- 1. Working days (respects CompanyLeaves + public Holidays) ----------
     working_data = get_working_days(from_date, to_date)
     total_working = working_data["total_working_days"]
-    off_dates = working_data["company_leave_dates"]  # combined, used for leave counting
-
-    # -- 1b. Public holidays (separate column) --------------------------------
-    holiday_dates_set = set(
-        d for d in get_holiday_dates(from_date, to_date) if from_date <= d <= to_date
-    )
-    total_holidays = len(holiday_dates_set)
-
-    # -- 1c. Company leave dates (fallback week-off when no roster) -----------
-    raw_cl = list(
-        set(
-            get_company_leave_dates(from_date.year)
-            + get_company_leave_dates(to_date.year)
-        )
-    )
-    total_company_leaves = len([d for d in raw_cl if from_date <= d <= to_date])
 
     # -- 2. Attendance per employee (single DB hit, hour-based) ---------------
     # Fetch worked seconds + minimum per record; classify as full (1.0),
@@ -828,16 +888,10 @@ def build_monthly_summary(from_date, to_date, employee_qs):
         _date = _r["attendance_date"]
         _worked = _r["at_work_second"] or 0
         _min_secs = _strtime_secs(_r["minimum_hour"]) if _r.get("minimum_hour") else 0
-        if _min_secs > 0:
-            _eff_min = max(0, _min_secs - grace_secs)
-            if _worked >= _eff_min:
-                _val = 1.0
-            elif _worked >= _eff_min / 2:
-                _val = 0.5
-            else:
-                _val = 0.0  # hours too low — attendance exists but doesn't count
-        else:
-            _val = 1.0
+        # Hours too low: the attendance exists but doesn't count.
+        _val = {"full": 1.0, "half": 0.5}.get(
+            day_type(*day_hours(_r), grace_secs, _r["attendance_clock_out"]), 0.0
+        )
         att_dates_map[_pk].add(_date)
         att_clock_map[_pk][_date] = (
             _r["attendance_clock_in"],
@@ -858,7 +912,6 @@ def build_monthly_summary(from_date, to_date, employee_qs):
 
     # -- 2b. Batch-load shift schedules for hours computation -----------------
     from base.models import EmployeeShiftSchedule
-    from employee.models import EmployeeWorkInformation as _EWI
 
     _DAY_NAMES = [
         "monday",
@@ -870,36 +923,17 @@ def build_monthly_summary(from_date, to_date, employee_qs):
         "sunday",
     ]
 
-    emp_shift_map = {}  # {emp_pk: shift_pk or None}
-    for _wi in _EWI.objects.filter(employee_id__in=emp_pks).values(
-        "employee_id_id", "shift_id_id"
-    ):
-        emp_shift_map[_wi["employee_id_id"]] = _wi["shift_id_id"]
-
-    shift_pk_set = {v for v in emp_shift_map.values() if v} | att_shift_ids
-    shift_day_secs = defaultdict(dict)  # {shift_pk: {day_name: seconds}}
     shift_day_times = defaultdict(dict)  # {shift_pk: {day_name: (start, end)}}
-    if shift_pk_set:
+    if att_shift_ids:
         for _ss in (
-            EmployeeShiftSchedule.objects.filter(shift_id__in=shift_pk_set)
+            EmployeeShiftSchedule.objects.filter(shift_id__in=att_shift_ids)
             .select_related("day")
-            .values(
-                "shift_id_id",
-                "day__day",
-                "minimum_working_hour",
-                "start_time",
-                "end_time",
-            )
+            .values("shift_id_id", "day__day", "start_time", "end_time")
         ):
-            _spk = _ss["shift_id_id"]
-            _day = _ss["day__day"]
-            shift_day_times[_spk][_day] = (_ss["start_time"], _ss["end_time"])
-            _secs = (
-                _strtime_secs(_ss["minimum_working_hour"])
-                if _ss["minimum_working_hour"]
-                else 0
+            shift_day_times[_ss["shift_id_id"]][_ss["day__day"]] = (
+                _ss["start_time"],
+                _ss["end_time"],
             )
-            shift_day_secs[_spk][_day] = _secs
 
     # -- 2c. Load existing manually-edited hours (never overwritten by compute) --
     hours_override_map = {}  # {emp_pk: hours_second}
@@ -945,17 +979,8 @@ def build_monthly_summary(from_date, to_date, employee_qs):
 
     all_leaves = list(chain(leave_qs, single_day_qs))
 
-    # -- 3b. Roster-based week-off per employee (single DB hit); read before the leaves, which
-    #        may exclude an employee's week-offs ------------------------------------------
-    roster_qs = Roster.objects.filter(
-        employee_id__in=emp_pks,
-        date__range=(from_date, to_date),
-    ).values("employee_id", "is_off", "date")
-    roster_rows_per_emp = defaultdict(list)  # {emp_pk: [(date, is_off)]}
-    for entry in roster_qs:
-        roster_rows_per_emp[entry["employee_id"]].append(
-            (entry["date"], entry["is_off"])
-        )
+    # -- 3b. Holidays and week-offs per employee, resolved once for everyone -----
+    resolved = resolve_days(emp_pks, from_date, to_date)
 
     # Per-employee per-date leave tracking (paid / unpaid, for conflict detection)
     leave_dates_per_emp = defaultdict(set)
@@ -969,14 +994,9 @@ def build_monthly_summary(from_date, to_date, employee_qs):
     for _lr in all_leaves:
         _leaves_by_emp[_lr.employee_id_id].append(_lr)
     for _pk, _lrs in _leaves_by_emp.items():
-        _own_off = employee_week_off_dates(
-            roster_rows_per_emp.get(_pk, ()),
-            {d for d in raw_cl if from_date <= d <= to_date},
-            from_date,
-            to_date,
-        )
+        _own_holidays, _own_off = resolved.off_sets(_pk)
         _partial, _paid_full, _unpaid_full = partial_leave_days(
-            _lrs, from_date, to_date, holiday_dates_set, _own_off
+            _lrs, from_date, to_date, _own_holidays, _own_off
         )
         part_leave_per_emp[_pk] = _partial
         paid_day_dates_per_emp[_pk] |= _paid_full
@@ -1006,8 +1026,6 @@ def build_monthly_summary(from_date, to_date, employee_qs):
     total_reg_holiday = total_reg_week_off = 0
     total_conflicts = 0
 
-    off_set = frozenset(off_dates)  # company leaves + public holidays
-    company_off_dates = {d for d in raw_cl if from_date <= d <= to_date}
     all_dates_in_range = list(_iter_dates(from_date, to_date))
 
     # Resolution → (bucket, value) for direct overrides
@@ -1025,7 +1043,6 @@ def build_monthly_summary(from_date, to_date, employee_qs):
     emp_computed_hours = {}  # {emp_pk: hours_second} — filled per employee below
     hours_upsert = []  # AttendanceSummaryHours instances to bulk-upsert
 
-    _today_d = datetime.date.today()
     for emp in employee_qs.select_related(
         "employee_work_info__department_id",
         "employee_work_info__job_position_id",
@@ -1035,18 +1052,14 @@ def build_monthly_summary(from_date, to_date, employee_qs):
         _paid_dates = paid_day_dates_per_emp.get(emp.pk, set())
         _unpaid_dates = unpaid_day_dates_per_emp.get(emp.pk, set())
         _part_leave = part_leave_per_emp.get(emp.pk, {})
-        _emp_off = employee_week_off_dates(
-            roster_rows_per_emp.get(emp.pk, ()), company_off_dates, from_date, to_date
-        )
+        _emp_holidays, _emp_off = resolved.off_sets(emp.pk)
+        _emp_closed = _emp_holidays | _emp_off
         _resolutions = resolutions_per_emp.get(emp.pk, {})
-        _shift_pk = emp_shift_map.get(emp.pk)
-        _shift_sched = shift_day_secs.get(_shift_pk, {}) if _shift_pk else {}
         _daily_hrs = daily_manual_map.get(emp.pk, {})  # per-day manual overrides
 
         present = paid_leave = unpaid_leave = week_off = holiday_c = absent = 0.0
-        # Parts of ``absent``, kept apart so the summary can say what is in it: hours that fell
-        # short of the shift, days with no clock-out (a missing punch), and days (or halves)
-        # that have not happened yet.
+        # Parts of ``absent`` (hours short of the shift, missing punches), and the days or halves
+        # still to come, which are not counted in ``absent``.
         short_hours = missing_punches = upcoming_days = 0.0
         # Holidays and week-offs that exist only because the day was regularised to one.
         reg_holiday = reg_week_off = 0.0
@@ -1070,8 +1083,7 @@ def build_monthly_summary(from_date, to_date, employee_qs):
                     else:
                         unpaid_leave += 0.5
                 if "P" in halves:
-                    _day_name = _DAY_NAMES[d.weekday()]
-                    _full_secs = _shift_sched.get(_day_name, 0) or 28800
+                    _full_secs = _expected_secs(resolved.day(emp.pk, d))
                     _day_manual = _daily_hrs.get(d)
                     hours_second += (
                         _day_manual
@@ -1093,7 +1105,7 @@ def build_monthly_summary(from_date, to_date, employee_qs):
                     absent += val
                 elif bucket == "holiday":
                     holiday_c += val
-                    if d not in holiday_dates_set:
+                    if d not in _emp_holidays:
                         reg_holiday += val
                 elif bucket == "week_off":
                     week_off += val
@@ -1108,8 +1120,8 @@ def build_monthly_summary(from_date, to_date, employee_qs):
                 if (
                     bucket == "present"
                     and val < 1.0
-                    and d not in off_set
-                    and d not in holiday_dates_set
+                    and d not in _emp_closed
+                    and d not in _emp_holidays
                     and d not in _emp_off
                 ):
                     # Half Day: the other half is paid leave. Half Absent: it is absent.
@@ -1120,8 +1132,7 @@ def build_monthly_summary(from_date, to_date, employee_qs):
 
                 # Hours for regularized present days (per-day manual override wins)
                 if bucket == "present":
-                    _day_name = _DAY_NAMES[d.weekday()]
-                    _full_secs = _shift_sched.get(_day_name, 0) or 28800  # 8h default
+                    _full_secs = _expected_secs(resolved.day(emp.pk, d))
                     _day_manual = _daily_hrs.get(d)
                     hours_second += (
                         _day_manual
@@ -1133,8 +1144,7 @@ def build_monthly_summary(from_date, to_date, employee_qs):
             if res == "partial_hours":
                 # Count as present proportionally: actual_secs / shift_min (capped at 1.0)
                 _actual_secs = _att_secs.get(d, 0)
-                _day_name = _DAY_NAMES[d.weekday()]
-                _full_secs = _shift_sched.get(_day_name, 0) or 28800
+                _full_secs = _expected_secs(resolved.day(emp.pk, d))
                 val = (
                     min(1.0, _actual_secs / _full_secs)
                     if _full_secs > 0
@@ -1156,29 +1166,32 @@ def build_monthly_summary(from_date, to_date, employee_qs):
             _part = _part_leave.get(d)
             if (
                 _part
-                and d not in off_set
-                and d not in holiday_dates_set
+                and d not in _emp_closed
+                and d not in _emp_holidays
                 and d not in _emp_off
                 and (_part[0] + _part[1] < 1 or d not in _att_vals)
             ):
                 paid_leave += _part[0]
                 unpaid_leave += _part[1]
                 _rest = 1.0 - _part[0] - _part[1]
+                _happened = day_has_happened(d)
                 if _rest > 0:
-                    _got = min(_att_vals.get(d, 0.0), _rest)
+                    _got = min(_att_vals.get(d, 0.0), _rest) if _happened else 0.0
                     present += _got
-                    absent += _rest - _got
-                    if d > _today_d:
+                    if not _happened:
                         upcoming_days += _rest - _got
-                _day_manual = _daily_hrs.get(d)
-                hours_second += (
-                    _day_manual if _day_manual is not None else _att_secs.get(d, 0)
-                )
+                    else:
+                        absent += _rest - _got
+                if _happened:
+                    _day_manual = _daily_hrs.get(d)
+                    hours_second += (
+                        _day_manual if _day_manual is not None else _att_secs.get(d, 0)
+                    )
                 continue
 
-            if d in _att_vals:
+            if d in _att_vals and day_has_happened(d):
                 val = _att_vals[d]
-                if d in holiday_dates_set:
+                if d in _emp_holidays:
                     holiday_c += 1.0  # HO — attendance on holiday
                 elif d in _emp_off:
                     week_off += 1.0  # WO — attendance on week-off
@@ -1201,14 +1214,15 @@ def build_monthly_summary(from_date, to_date, employee_qs):
                 paid_leave += 1.0
             elif d in _unpaid_dates:
                 unpaid_leave += 1.0
-            elif d in holiday_dates_set:
+            elif d in _emp_holidays:
                 holiday_c += 1.0
             elif d in _emp_off:
                 week_off += 1.0
-            elif d not in off_set:
-                absent += 1.0  # working day with no activity
-                if d > _today_d:
-                    upcoming_days += 1.0  # ...that has not happened yet
+            elif d not in _emp_closed:
+                if not day_has_happened(d):
+                    upcoming_days += 1.0
+                else:
+                    absent += 1.0
 
         # Conflict detection (uses raw data, not overrides). Attendance on a
         # holiday/week-off is normal overtime work, not a data discrepancy —
@@ -1221,20 +1235,21 @@ def build_monthly_summary(from_date, to_date, employee_qs):
             if (
                 _p[0] + _p[1] < 1
                 and _d in att_dates
-                and _d not in off_set
-                and _d not in holiday_dates_set
+                and _d not in _emp_closed
+                and _d not in _emp_holidays
                 and _d not in _emp_off
                 and leave_half_clash(
                     _p[2],
                     *att_clock_map[emp.pk][_d][:2],
-                    # The shift the day was worked on; the employee's own when it was not recorded.
-                    shift_day_times.get(
-                        att_clock_map[emp.pk][_d][4] or emp_shift_map.get(emp.pk), {}
-                    ).get(_DAY_NAMES[_d.weekday()]),
+                    _day_times(resolved.day(emp.pk, _d), att_clock_map[emp.pk][_d][4])
+                    or shift_day_times.get(att_clock_map[emp.pk][_d][4], {}).get(
+                        _DAY_NAMES[_d.weekday()]
+                    ),
                     *att_clock_map[emp.pk][_d][2:4],
                 )
             ):
                 conflict_date_set.add(_d)
+        conflict_date_set = {_d for _d in conflict_date_set if day_has_happened(_d)}
         conflict_days = len(conflict_date_set)
 
         emp_resolved_dates = resolutions_by_emp.get(emp.pk, set())
@@ -1271,7 +1286,10 @@ def build_monthly_summary(from_date, to_date, employee_qs):
         ot_regular_seconds = ot_week_off_seconds = ot_holiday_seconds = 0
         ot_pending_seconds = 0
         _emp_ot_ok = att_ot_approved_map.get(emp.pk, set())
-        for _d, _wsec in _att_secs.items():
+        _happened_secs = {
+            _d: _wsec for _d, _wsec in _att_secs.items() if day_has_happened(_d)
+        }
+        for _d, _wsec in _happened_secs.items():
             # HR has explicitly regularized this day away from its holiday/
             # week-off classification (Full Present / Half Day) — treat the
             # hours like a normal working day (regular + capped OT) instead
@@ -1279,20 +1297,20 @@ def build_monthly_summary(from_date, to_date, employee_qs):
             _regularized = regularizes(_resolutions.get(_d))
             _day_ot = (
                 _wsec
-                if ((_d in holiday_dates_set or _d in _emp_off) and not _regularized)
+                if ((_d in _emp_holidays or _d in _emp_off) and not _regularized)
                 else _emp_ot_secs.get(_d, 0)
             )
             # Only overtime that is approved, or on a day HR regularized, is counted.
             if not ot_counts(_d in _emp_ot_ok, _resolutions.get(_d)):
                 ot_pending_seconds += _day_ot
-            elif _d in holiday_dates_set and not _regularized:
+            elif _d in _emp_holidays and not _regularized:
                 ot_holiday_seconds += _day_ot
             elif _d in _emp_off and not _regularized:
                 ot_week_off_seconds += _day_ot
             else:
                 ot_regular_seconds += _day_ot
 
-        worked_seconds = sum(_att_secs.values())
+        worked_seconds = sum(_happened_secs.values())
         overtime_seconds = ot_regular_seconds + ot_week_off_seconds + ot_holiday_seconds
         regular_seconds = worked_seconds - overtime_seconds - ot_pending_seconds
 
@@ -1307,18 +1325,12 @@ def build_monthly_summary(from_date, to_date, employee_qs):
                 "short_hours": short_hours,
                 "missing_punches": missing_punches,
                 "upcoming_days": upcoming_days,
-                "total_working": total_working,
+                "total_working": len(all_dates_in_range) - len(_emp_closed),
                 "week_off": int(week_off),
                 "holiday": int(holiday_c),
                 "regularised_holiday": int(reg_holiday),
                 "regularised_week_off": int(reg_week_off),
-                # Working days for THIS employee, as the day loop above
-                # actually attributed them. total_working beside it is
-                # company-wide -- get_working_days() is called without an
-                # employee -- so on anyone whose roster differs from the
-                # default the two disagree, and a row that does not reconcile
-                # with itself is unreadable. Derived from the same buckets, so
-                # by construction it always adds up.
+                # Days with a status: the sum of the buckets above, so it always adds up.
                 "working_days": present + paid_leave + unpaid_leave + absent,
                 "conflict_days": conflict_days,
                 "resolved_conflicts": resolved_conflicts,
@@ -1411,6 +1423,19 @@ def build_monthly_summary(from_date, to_date, employee_qs):
 # ---------------------------------------------------------------------------
 # Views (HR-188)
 # ---------------------------------------------------------------------------
+
+
+def expected_employees(employee_qs, from_date, to_date):
+    """
+    The employees the summary lists: those with a shift, plus anyone without one who has
+    attendance in the range. Someone with no shift is never expected in, so listing them
+    would only show a row of absences. The dashboards' rule (expected_employee_ids).
+    """
+    from attendance.dashboard import expected_employee_ids
+
+    return employee_qs.filter(
+        pk__in=expected_employee_ids(employee_qs, from_date, to_date)
+    )
 
 
 def _parse_date(value, fallback):
@@ -1613,8 +1638,8 @@ def _render_dashboard(request, employee_qs, from_date, to_date):
         item["percent"] = round(_share(item["value"], scheduled) * 100)
 
     # The donut cuts Absent into what it is made of, side by side, so the group reads as one block
-    # (and an outer arc marks it): plain absence, short hours, missing punches, days still to come.
-    plain_absent = max(0, absent - short_hours - missing - upcoming)
+    # (and an outer arc marks it): plain absence, short hours, missing punches.
+    plain_absent = max(0, absent - short_hours - missing)
     absent_parts = [
         {
             "key": "absent",
@@ -1633,12 +1658,6 @@ def _render_dashboard(request, employee_qs, from_date, to_date):
             "label": _("Missing Punch"),
             "value": missing,
             "color": "#f97316",
-        },
-        {
-            "key": "upcoming",
-            "label": _("Upcoming"),
-            "value": upcoming,
-            "color": "#94a3b8",
         },
     ]
     for part in absent_parts:
@@ -1714,11 +1733,11 @@ def _render_dashboard(request, employee_qs, from_date, to_date):
         "low_share_percent": round(LOW_ATTENDANCE_SHARE * 100),
         "totals": totals,
         "absent_percent": round(_share(absent, scheduled) * 100),
-        # What the absent figure is made of: short hours, days still to come, and what is left.
+        # What the absent figure is made of: short hours, missing punches, and what is left.
         "short_hours": short_hours,
         "missing_punches": missing,
         "upcoming_days": upcoming,
-        "plain_absent": max(0, absent - short_hours - missing - upcoming),
+        "plain_absent": plain_absent,
         "present_percent": round(_share(present, scheduled) * 100),
         "from_date": from_date.isoformat(),
         "to_date": to_date.isoformat(),
@@ -1738,11 +1757,25 @@ _DAILY_CODES = {
     "absent": "A",
     "paid_leave": "PL",
     "unpaid_leave": "UL",
-    "week_off": "WO",
+    # A week off is left blank, like a day still to come: nobody is expected in.
+    "week_off": "",
     "holiday": "H",
-    "weekend": "WO",
+    "weekend": "",
     "future": "",
 }
+
+# A week off or holiday someone worked on: the hours are overtime, so the day shows "OT".
+_WORKED_OFF_DAY = {"week_off_ot": "week_off", "holiday_ot": "holiday"}
+
+
+def _worked_off_day_label(kind, pending):
+    if kind == "holiday":
+        if pending:
+            return _("Holiday Overtime, Pending Approval")
+        return _("Holiday Overtime")
+    if pending:
+        return _("Week Off Overtime, Pending Approval")
+    return _("Week Off Overtime")
 
 
 def _daily_status_labels():
@@ -1778,7 +1811,15 @@ def daily_cell(cell):
         }
     status = cell["status"]
     labels = _daily_status_labels()
-    if status == "split":
+    worked_off = (
+        _WORKED_OFF_DAY.get(cell.get("conflict_with"))
+        if status in ("week_off", "holiday")
+        else None
+    )
+    if worked_off:
+        code = pgettext("summary code", "OT")
+        label = _worked_off_day_label(worked_off, cell.get("ot_pending"))
+    elif status == "split":
         code = "/".join(cell.get("halves") or ())
         label = cell.get("split_label") or labels["split"]
     elif cell.get("future_part"):
@@ -1789,7 +1830,8 @@ def daily_cell(cell):
         code = _DAILY_CODES.get(status, "")
         label = labels.get(status, status)
     title = f"{cell['date']:%d %b %Y} \u2014 {label}"
-    if cell.get("detail") and status not in ("split",) and not cell.get("future_part"):
+    # The day's clock times, split days included.
+    if cell.get("detail") and not cell.get("future_part"):
         title += f" ({cell['detail']})"
     if cell.get("conflict_reason"):
         title += f" \u26a0 {cell['conflict_reason']}"
@@ -1805,6 +1847,7 @@ def daily_cell(cell):
         "title": title,
         "style": cell.get("split_style") or "",
         "ahead": bool(cell.get("future_part")),
+        "worked_off": bool(worked_off),
         "conflict": bool(cell.get("is_conflict")),
         "resolved": bool(cell.get("resolution")) and not cell.get("is_conflict"),
     }
@@ -1817,18 +1860,20 @@ def build_daily_rows(employees, from_date, to_date):
         for i in range((to_date - from_date).days + 1)
     ]
     rows = []
-    for emp in employees:
-        context = _build_calendar_context(emp, from_date, to_date)
-        by_date = {
-            c["date"]: c
-            for m in context["months"]
-            for w in m["weeks"]
-            for c in w
-            if c and c["status"] != "out_of_range"
-        }
-        rows.append(
-            {"employee": emp, "cells": [daily_cell(by_date.get(d)) for d in dates]}
-        )
+    with shared_calendar_data():
+        _preload_calendar_rows(employees, from_date, to_date)
+        for emp in employees:
+            context = _build_calendar_context(emp, from_date, to_date)
+            by_date = {
+                c["date"]: c
+                for m in context["months"]
+                for w in m["weeks"]
+                for c in w
+                if c and c["status"] != "out_of_range"
+            }
+            rows.append(
+                {"employee": emp, "cells": [daily_cell(by_date.get(d)) for d in dates]}
+            )
     return rows
 
 
@@ -1917,6 +1962,9 @@ def attendance_monthly_summary_table(request):
         )
 
     employee_qs = employee_qs.distinct()
+    # Employees picked by name are shown whatever their shift.
+    if not emp_ids:
+        employee_qs = expected_employees(employee_qs, from_date, to_date)
 
     view = summary_view(request)
     if view == "daily":
@@ -2046,6 +2094,8 @@ def attendance_monthly_summary_export(request):
         emp_id = request.GET.get("employee_id")
         if emp_id:
             employee_qs = employee_qs.filter(pk=emp_id)
+        else:
+            employee_qs = expected_employees(employee_qs, from_date, to_date)
 
     rows, total_working, _extra = build_monthly_summary(from_date, to_date, employee_qs)
 
@@ -2244,40 +2294,22 @@ def attendance_monthly_summary_detail(request):
                 attendance_date__range=(from_date, to_date),
             )
             .order_by("attendance_date")
-            .values(
-                "attendance_date",
-                "attendance_clock_in",
-                "attendance_clock_out",
-                "at_work_second",
-                "minimum_hour",
-                "overtime_second",
-                "attendance_overtime_approve",
-            )
+            .values(*_CAL_ATTENDANCE_FIELDS)
         )
         for _r in raw:
             _worked = _r["at_work_second"] or 0
-            _min_secs = _ss(_r["minimum_hour"]) if _r.get("minimum_hour") else 0
-            if _min_secs > 0:
-                _eff = max(0, _min_secs - _grace)
-                if _worked >= _eff:
-                    _r["day_type"] = "full"
-                elif _worked >= _eff / 2:
-                    _r["day_type"] = "half"
-                else:
-                    # Distinguish: no clock-out → genuinely missing out
-                    #              has clock-out → worked short hours
-                    if _r["attendance_clock_out"]:
-                        _r["day_type"] = "short"
-                    else:
-                        _r["day_type"] = "mo"
-            else:
-                _r["day_type"] = "full"
+            _judged, _min_secs = day_hours(_r)
+            # No clock-out is a missing punch ("mo"); with one, short hours.
+            _r["day_type"] = day_type(
+                _judged, _min_secs, _grace, _r["attendance_clock_out"]
+            )
             # human-readable worked / required / OT labels
             _wh, _wm = _worked // 3600, (_worked % 3600) // 60
             _r["at_work_label"] = f"{_wh}h {_wm:02d}m" if _worked > 0 else ""
             if _min_secs > 0:
+                _jh, _jm = _judged // 3600, (_judged % 3600) // 60
                 _mh, _mm = _min_secs // 3600, (_min_secs % 3600) // 60
-                _r["worked_label"] = f"{_wh}h{_wm:02d}m / {_mh}h{_mm:02d}m"
+                _r["worked_label"] = f"{_jh}h{_jm:02d}m / {_mh}h{_mm:02d}m"
             else:
                 _r["worked_label"] = ""
             _ot_secs = _r.get("overtime_second") or 0
@@ -2361,8 +2393,8 @@ def attendance_monthly_summary_detail(request):
         context["resolution_only_leave"] = [{"date": _d} for _d in _res_only_dates]
 
     elif metric == "absent":
-        working_data = get_working_days(from_date, to_date)
-        off_set = set(working_data["company_leave_dates"])
+        _hol, _wo = exclusion_sets(emp, from_date, to_date)
+        off_set = _hol | _wo
         working_dates = {d for d in _iter_dates(from_date, to_date) if d not in off_set}
 
         present_dates = set(
@@ -2387,7 +2419,6 @@ def attendance_monthly_summary_detail(request):
                 end_date__isnull=True,
             ).select_related("leave_type_id")
         )
-        _hol, _wo = exclusion_sets(emp, from_date, to_date)
         _part, _paid_full, _unpaid_full = partial_leave_days(
             _leaves, from_date, to_date, _hol, _wo
         )
@@ -2399,7 +2430,7 @@ def attendance_monthly_summary_detail(request):
             if p[0] + p[1] < 1
             and d not in off_set
             and d not in present_dates
-            and d <= datetime.date.today()
+            and day_has_happened(d)
         }
 
         # Base absent set: working days with no attendance and no approved leave
@@ -2427,33 +2458,24 @@ def attendance_monthly_summary_detail(request):
         _half_absent_days -= {d for d in _half_absent_days if d in resolution_map}
 
         # A day worked for less than half the shift is a short-hours day, counted as absent too.
-        from attendance.methods.utils import strtime_seconds as _ss_abs
         from attendance.models import GraceTime as _GT_abs
 
         _dg_abs = _GT_abs.objects.filter(is_default=True, is_active=True).first()
         _grace_abs = (_dg_abs.allowed_time_in_secs or 0) if _dg_abs else 0
-        _holiday_abs = {
-            d
-            for h in Holidays.objects.filter(
-                start_date__lte=to_date, end_date__gte=from_date
-            )
-            for d in _iter_dates(max(h.start_date, from_date), min(h.end_date, to_date))
-        }
+        _holiday_abs = _hol
         _short_days = {}
         for _row in Attendance.objects.filter(
             employee_id=emp, attendance_date__range=(from_date, to_date)
-        ).values("attendance_date", "at_work_second", "minimum_hour"):
+        ).values(*_CAL_ATTENDANCE_FIELDS):
             _d = _row["attendance_date"]
-            _min = _ss_abs(_row["minimum_hour"]) if _row.get("minimum_hour") else 0
-            _worked = _row["at_work_second"] or 0
+            _worked, _min = day_hours(_row)
             if (
-                _min > 0
+                day_type(_worked, _min, _grace_abs, True) == "short"
                 and _d not in resolution_map
                 and _d not in off_set
                 and _d not in _holiday_abs
                 and _d not in leave_dates
                 and _d not in _part
-                and _worked < max(0, _min - _grace_abs) / 2
             ):
                 _short_days[_d] = (
                     f"{_worked // 3600}h {(_worked % 3600) // 60:02d}m / {_min // 3600}h {(_min % 3600) // 60:02d}m"
@@ -2472,7 +2494,6 @@ def attendance_monthly_summary_detail(request):
     elif metric == "conflict":
         from attendance.methods.utils import strtime_seconds as _ss
         from attendance.models import GraceTime as _GT
-        from employee.models import EmployeeWorkInformation as _EWI_d
         from leave.models import LeaveRequest as _LR
 
         _grace = 0
@@ -2486,14 +2507,7 @@ def attendance_monthly_summary_detail(request):
                 attendance_date__range=(from_date, to_date),
             )
             .order_by("attendance_date")
-            .values(
-                "attendance_date",
-                "at_work_second",
-                "minimum_hour",
-                "attendance_clock_in",
-                "attendance_clock_out",
-                "shift_id_id",
-            )
+            .values(*_CAL_ATTENDANCE_FIELDS)
         )
         att_by_date = {r["attendance_date"]: r for r in att_rows}
 
@@ -2532,17 +2546,13 @@ def attendance_monthly_summary_detail(request):
         _partial, _pf, _uf = partial_leave_days(
             _clash_leaves, from_date, to_date, _hol, _wo
         )
-        _wi = _EWI_d.objects.filter(employee_id=emp).values("shift_id_id").first()
-        _own_shift = _wi["shift_id_id"] if _wi else None
         from base.models import EmployeeShiftSchedule as _ESS_d
 
-        _shift_ids = {r["shift_id_id"] for r in att_rows if r["shift_id_id"]} | {
-            _own_shift
-        }
+        _shift_ids = {r["shift_id_id"] for r in att_rows if r["shift_id_id"]}
         _shift_times = {}  # {(shift, day): (start, end)}
-        for x in _ESS_d.objects.filter(
-            shift_id__in=[i for i in _shift_ids if i]
-        ).values("shift_id_id", "day__day", "start_time", "end_time"):
+        for x in _ESS_d.objects.filter(shift_id__in=_shift_ids).values(
+            "shift_id_id", "day__day", "start_time", "end_time"
+        ):
             _shift_times[(x["shift_id_id"], x["day__day"])] = (
                 x["start_time"],
                 x["end_time"],
@@ -2556,13 +2566,14 @@ def attendance_monthly_summary_detail(request):
             "saturday",
             "sunday",
         ]
+        _roster = resolve_days([emp], from_date, to_date)
         for _d, _p in _partial.items():
             _r = att_by_date.get(_d)
             if _p[0] + _p[1] >= 1 or not _r:
                 continue
-            _t = _shift_times.get(
-                (_r["shift_id_id"] or _own_shift, _names[_d.weekday()])
-            )
+            _t = _day_times(
+                _roster.day(emp, _d), _r["shift_id_id"]
+            ) or _shift_times.get((_r["shift_id_id"], _names[_d.weekday()]))
             _why = half_leave_conflict(
                 _p[2],
                 _r["attendance_clock_in"],
@@ -2586,37 +2597,18 @@ def attendance_monthly_summary_detail(request):
             for _d in _iter_dates(
                 max(_h.start_date, from_date), min(_h.end_date, to_date)
             ):
-                holiday_info[_d] = _h.name
+                if _d in _hol:
+                    holiday_info[_d] = _h.name
 
         # Week-off dates
-        _roster = list(
-            Roster.objects.filter(
-                employee_id=emp, date__range=(from_date, to_date)
-            ).values("date", "is_off")
-        )
-        week_off_set = employee_week_off_dates(
-            [(e["date"], e["is_off"]) for e in _roster],
-            company_week_off_dates(from_date, to_date),
-            from_date,
-            to_date,
-        )
+        week_off_set = _wo
 
         # Build conflict records
         conflict_records = []
         for att_date in sorted(att_by_date):
             r = att_by_date[att_date]
             _worked = r["at_work_second"] or 0
-            _min_secs = _ss(r["minimum_hour"]) if r.get("minimum_hour") else 0
-            if _min_secs > 0:
-                _eff = max(0, _min_secs - _grace)
-                if _worked >= _eff:
-                    day_type = "full"
-                elif _worked >= _eff / 2:
-                    day_type = "half"
-                else:
-                    day_type = "short" if r["attendance_clock_out"] else "mo"
-            else:
-                day_type = "full"
+            _day_type = day_type(*day_hours(r), _grace, r["attendance_clock_out"])
 
             if att_date in leave_date_info or att_date in half_leave_info:
                 lt_name, lt_payment = (
@@ -2624,9 +2616,9 @@ def attendance_monthly_summary_detail(request):
                 )[:2]
                 conflict_type = "paid_leave" if lt_payment == "paid" else "unpaid_leave"
                 conflict_label = lt_name
-            elif att_date in holiday_info:
+            elif att_date in _hol:
                 conflict_type = "holiday"
-                conflict_label = holiday_info[att_date]
+                conflict_label = holiday_info.get(att_date, "")
             elif att_date in week_off_set:
                 conflict_type = "week_off"
                 conflict_label = ""
@@ -2638,7 +2630,7 @@ def attendance_monthly_summary_detail(request):
             conflict_records.append(
                 {
                     "date": att_date,
-                    "day_type": day_type,
+                    "day_type": _day_type,
                     "clock_in": r["attendance_clock_in"],
                     "clock_out": r["attendance_clock_out"],
                     "worked_h": _wh,
@@ -2675,21 +2667,14 @@ def attendance_monthly_summary_detail(request):
         }
 
     elif metric == "week_off":
-        roster_entries = list(
-            Roster.objects.filter(
-                employee_id=emp,
-                date__range=(from_date, to_date),
-            )
-            .order_by("date")
-            .values("date", "is_off")
+        _wo_dates = set(exclusion_sets(emp, from_date, to_date)[1])
+        context["source"] = (
+            "roster"
+            if Roster.objects.filter(
+                employee_id=emp, date__range=(from_date, to_date), is_published=True
+            ).exists()
+            else "schedule"
         )
-        _wo_dates = employee_week_off_dates(
-            [(e["date"], e["is_off"]) for e in roster_entries],
-            company_week_off_dates(from_date, to_date),
-            from_date,
-            to_date,
-        )
-        context["source"] = "roster" if roster_entries else "company"
 
         # Include resolution="week_off" dates not already in the list
         for _d, _res in resolution_map.items():
@@ -2707,6 +2692,17 @@ def attendance_monthly_summary_detail(request):
                 end_date__gte=from_date,
             ).order_by("start_date")
         )
+        _own_holidays = exclusion_sets(emp, from_date, to_date)[0]
+        holiday_objs = [
+            h
+            for h in holiday_objs
+            if any(
+                d in _own_holidays
+                for d in _iter_dates(
+                    max(h.start_date, from_date), min(h.end_date, to_date)
+                )
+            )
+        ]
         # Annotate each holiday with is_regularized if any date in its range was overridden.
         for h in holiday_objs:
             h_start = max(h.start_date, from_date)
@@ -2717,6 +2713,92 @@ def attendance_monthly_summary_detail(request):
         context["records"] = holiday_objs
 
     return render(request, "attendance/monthly_summary/detail_popover.html", context)
+
+
+_CAL_ATTENDANCE_FIELDS = (
+    "attendance_date",
+    "attendance_clock_in",
+    "attendance_clock_out",
+    "at_work_second",
+    "minimum_hour",
+    "overtime_second",
+    "attendance_overtime_approve",
+    "shift_id_id",
+)
+
+
+def _preload_calendar_rows(employees, from_date, to_date):
+    """
+    Every employee-specific row the calendar context reads, for a whole page of employees, in
+    a query per kind instead of a query per kind per employee.
+    """
+    from attendance.models import AttendanceConflictResolution
+    from leave.models import LeaveRequest
+
+    ids = [e.pk for e in employees]
+
+    def grouped(rows, owner):
+        table = {pk: [] for pk in ids}
+        for row in rows:
+            table[owner(row)].append(row)
+        return table
+
+    def by_key(name):
+        return lambda row: row[name]
+
+    preload(
+        ("attendance", from_date, to_date),
+        grouped(
+            Attendance.objects.filter(
+                employee_id__in=ids, attendance_date__range=(from_date, to_date)
+            ).values(*_CAL_ATTENDANCE_FIELDS, "employee_id_id"),
+            by_key("employee_id_id"),
+        ),
+    )
+    live = ["approved", "cancel_requested"]
+    preload(
+        ("leave_range", from_date, to_date),
+        grouped(
+            LeaveRequest.objects.filter(
+                employee_id__in=ids,
+                status__in=live,
+                start_date__lte=to_date,
+                end_date__isnull=False,
+                end_date__gte=from_date,
+            ).select_related("leave_type_id"),
+            lambda lr: lr.employee_id_id,
+        ),
+    )
+    preload(
+        ("leave_single", from_date, to_date),
+        grouped(
+            LeaveRequest.objects.filter(
+                employee_id__in=ids,
+                status__in=live,
+                start_date__range=(from_date, to_date),
+                end_date__isnull=True,
+            ).select_related("leave_type_id"),
+            lambda lr: lr.employee_id_id,
+        ),
+    )
+    preload(
+        ("resolutions", from_date, to_date),
+        grouped(
+            AttendanceConflictResolution.objects.filter(
+                employee_id__in=ids, date__range=(from_date, to_date)
+            ),
+            lambda r: r.employee_id_id,
+        ),
+    )
+    preload(
+        ("daily_hours", from_date, to_date),
+        grouped(
+            AttendanceDailyHours.objects.filter(
+                employee_id__in=ids, date__range=(from_date, to_date)
+            ).values("date", "hours_second", "is_manually_edited", "employee_id_id"),
+            by_key("employee_id_id"),
+        ),
+    )
 
 
 def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
@@ -2735,25 +2817,25 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
 
     # -- Grace time -----------------------------------------------------------
     grace_secs = 0
-    default_grace = GraceTime.objects.filter(is_default=True, is_active=True).first()
+    default_grace = shared(
+        "default_grace",
+        lambda: GraceTime.objects.filter(is_default=True, is_active=True).first(),
+    )
     if default_grace:
         grace_secs = default_grace.allowed_time_in_secs or 0
 
     # -- Attendance records {date: {...}} ------------------------------------
     att_map = {
         r["attendance_date"]: r
-        for r in Attendance.objects.filter(
-            employee_id=emp,
-            attendance_date__range=(from_date, to_date),
-        ).values(
-            "attendance_date",
-            "attendance_clock_in",
-            "attendance_clock_out",
-            "at_work_second",
-            "minimum_hour",
-            "overtime_second",
-            "attendance_overtime_approve",
-            "shift_id_id",
+        for r in preloaded(
+            ("attendance", from_date, to_date),
+            emp,
+            lambda: list(
+                Attendance.objects.filter(
+                    employee_id=emp,
+                    attendance_date__range=(from_date, to_date),
+                ).values(*_CAL_ATTENDANCE_FIELDS)
+            ),
         )
     }
 
@@ -2765,19 +2847,31 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
         leave_to = to_date.replace(
             day=calendar.monthrange(to_date.year, to_date.month)[1]
         )
-    qs_range = LeaveRequest.objects.filter(
-        employee_id=emp,
-        status__in=["approved", "cancel_requested"],
-        start_date__lte=leave_to,
-        end_date__isnull=False,
-        end_date__gte=from_date,
-    ).select_related("leave_type_id")
-    qs_single = LeaveRequest.objects.filter(
-        employee_id=emp,
-        status__in=["approved", "cancel_requested"],
-        start_date__range=(from_date, leave_to),
-        end_date__isnull=True,
-    ).select_related("leave_type_id")
+    qs_range = preloaded(
+        ("leave_range", from_date, leave_to),
+        emp,
+        lambda: list(
+            LeaveRequest.objects.filter(
+                employee_id=emp,
+                status__in=["approved", "cancel_requested"],
+                start_date__lte=leave_to,
+                end_date__isnull=False,
+                end_date__gte=from_date,
+            ).select_related("leave_type_id")
+        ),
+    )
+    qs_single = preloaded(
+        ("leave_single", from_date, leave_to),
+        emp,
+        lambda: list(
+            LeaveRequest.objects.filter(
+                employee_id=emp,
+                status__in=["approved", "cancel_requested"],
+                start_date__range=(from_date, leave_to),
+                end_date__isnull=True,
+            ).select_related("leave_type_id")
+        ),
+    )
     leaves = list(chain(qs_range, qs_single))
     _hol, _wo = exclusion_sets(emp, from_date, leave_to)
     part_leave, paid_full, unpaid_full = partial_leave_days(
@@ -2801,29 +2895,31 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
 
     # -- Holiday dates --------------------------------------------------------
     holiday_map = {}
-    for h in Holidays.objects.filter(start_date__lte=leave_to, end_date__gte=from_date):
+    for h in shared(
+        ("holidays", from_date, leave_to),
+        lambda: list(
+            Holidays.objects.filter(start_date__lte=leave_to, end_date__gte=from_date)
+        ),
+    ):
         for d in _iter_dates(max(h.start_date, from_date), min(h.end_date, leave_to)):
-            holiday_map[d] = h.name
+            if d in _hol:
+                holiday_map[d] = h.name
 
     # -- Week-off dates -------------------------------------------------------
-    roster_entries = list(
-        Roster.objects.filter(
-            employee_id=emp, date__range=(from_date, leave_to)
-        ).values("date", "is_off")
-    )
-    week_off_dates = employee_week_off_dates(
-        [(e["date"], e["is_off"]) for e in roster_entries],
-        company_week_off_dates(from_date, leave_to),
-        from_date,
-        leave_to,
-    )
+    week_off_dates = _wo
 
     # -- Existing resolutions {date: "attendance"|"leave"} -------------------
     resolutions_map = {
         r.date: r.resolution
-        for r in AttendanceConflictResolution.objects.filter(
-            employee_id=emp,
-            date__range=(from_date, to_date),
+        for r in preloaded(
+            ("resolutions", from_date, to_date),
+            emp,
+            lambda: list(
+                AttendanceConflictResolution.objects.filter(
+                    employee_id=emp,
+                    date__range=(from_date, to_date),
+                )
+            ),
         )
     }
 
@@ -2837,6 +2933,8 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
     cal_ot_regular_seconds = cal_ot_week_off_seconds = cal_ot_holiday_seconds = 0
     cal_ot_pending_seconds = 0
     for _d, _r in att_map.items():
+        if not day_has_happened(_d):
+            continue
         _wsec = _r["at_work_second"] or 0
         cal_worked_seconds += _wsec
         _regularized = regularizes(resolutions_map.get(_d))
@@ -2861,9 +2959,7 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
         cal_worked_seconds - cal_overtime_seconds - cal_ot_pending_seconds
     )
 
-    # -- Shift schedule for this employee (for regularized-day hours) ---------
     from base.models import EmployeeShiftSchedule as _ESS
-    from employee.models import EmployeeWorkInformation as _EWI
 
     _CAL_DAY_NAMES = [
         "monday",
@@ -2874,38 +2970,43 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
         "saturday",
         "sunday",
     ]
-    _wi_row = _EWI.objects.filter(employee_id=emp).values("shift_id_id").first()
-    _cal_shift_pk = _wi_row["shift_id_id"] if _wi_row else None
-    cal_shift_secs = {}  # {day_name: seconds}
+    cal_roster = resolve_days([emp], from_date, leave_to)
     cal_shift_times = {}  # {(shift, day_name): (start, end)}
-    _cal_shift_ids = {
+    _wanted_shifts = {
         r["shift_id_id"] for r in att_map.values() if r.get("shift_id_id")
-    } | {_cal_shift_pk}
-    for _ss in _ESS.objects.filter(
-        shift_id__in=[i for i in _cal_shift_ids if i]
-    ).values(
-        "shift_id_id", "day__day", "minimum_working_hour", "start_time", "end_time"
+    }
+    for _ss in shared(
+        "shift_schedules",
+        lambda: list(
+            _ESS.objects.values("shift_id_id", "day__day", "start_time", "end_time")
+        ),
     ):
-        if _ss["shift_id_id"] == _cal_shift_pk and _ss["minimum_working_hour"]:
-            cal_shift_secs[_ss["day__day"]] = strtime_seconds(
-                _ss["minimum_working_hour"]
-            )
+        if _ss["shift_id_id"] not in _wanted_shifts:
+            continue
         cal_shift_times[(_ss["shift_id_id"], _ss["day__day"])] = (
             _ss["start_time"],
             _ss["end_time"],
         )
 
     def _times_for(d):
-        """The shift hours of a day: the shift it was worked on, else the employee's own."""
-        shift = (att_map.get(d) or {}).get("shift_id_id") or _cal_shift_pk
-        return cal_shift_times.get((shift, _CAL_DAY_NAMES[d.weekday()]))
+        """The start and end times of a day, from the roster."""
+        worked_shift_id = (att_map.get(d) or {}).get("shift_id_id")
+        return _day_times(
+            cal_roster.day(emp, d), worked_shift_id
+        ) or cal_shift_times.get((worked_shift_id, _CAL_DAY_NAMES[d.weekday()]))
 
     # -- Per-day manual hours from calendar editor ----------------------------
     cal_daily_hours_map = {}  # {date: (hours_second, is_manually_edited)}
-    for _dh in AttendanceDailyHours.objects.filter(
-        employee_id=emp,
-        date__range=(from_date, to_date),
-    ).values("date", "hours_second", "is_manually_edited"):
+    for _dh in preloaded(
+        ("daily_hours", from_date, to_date),
+        emp,
+        lambda: list(
+            AttendanceDailyHours.objects.filter(
+                employee_id=emp,
+                date__range=(from_date, to_date),
+            ).values("date", "hours_second", "is_manually_edited")
+        ),
+    ):
         cal_daily_hours_map[_dh["date"]] = (
             _dh["hours_second"],
             _dh["is_manually_edited"],
@@ -2947,29 +3048,19 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
             )
             clock_in = r["attendance_clock_in"]
             clock_out = r["attendance_clock_out"]
-
-            if min_secs > 0:
-                effective_min = max(0, min_secs - grace_secs)
-                if worked >= effective_min:
-                    att_status = "present"
-                elif worked >= effective_min / 2:
-                    att_status = "half_present"
-                else:
-                    att_status = "short" if clock_out else "absent"
-            else:
-                att_status = "present"
+            judged, required = day_hours(r)
+            att_status = {
+                "full": "present",
+                "half": "half_present",
+                "short": "short",
+                "mo": "absent",
+            }[day_type(judged, required, grace_secs, clock_out)]
 
             detail = ""
             if clock_in:
-                detail = str(clock_in)
+                detail = f"{clock_in:%H:%M}"
                 if clock_out:
-                    detail += f" – {clock_out}"
-            if att_status in ("half_present", "short", "absent") and min_secs > 0:
-                worked_h = worked // 3600
-                worked_m = (worked % 3600) // 60
-                min_h = min_secs // 3600
-                min_m = (min_secs % 3600) // 60
-                detail += f" ({worked_h}h{worked_m:02d}m / {min_h}h{min_m:02d}m)"
+                    detail += f" – {clock_out:%H:%M}"
 
             # Determine conflict type
             raw_conflict = None
@@ -3069,7 +3160,7 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
             return "unpaid_leave", unpaid_map[d], None, None, False
         _pl = part_leave.get(d)
         if _pl and d not in holiday_map and d not in week_off_dates:
-            if d > datetime.date.today():
+            if not day_has_happened(d):
                 # Nothing to judge the other half by yet: show the leave, not an absence.
                 future_part[d] = _pl
                 return (
@@ -3089,13 +3180,12 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
 
     # -- Build month grid structures ------------------------------------------
     months = []
-    today = datetime.date.today()
     cur = from_date.replace(day=1)
     last = leave_to.replace(day=1)
     while cur <= last:
         yr, mo = cur.year, cur.month
         weeks = []
-        for week in calendar.monthcalendar(yr, mo):
+        for week in calendar.Calendar(firstweekday=0).monthdayscalendar(yr, mo):
             cells = []
             for n in week:
                 if n == 0:
@@ -3105,7 +3195,7 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
                     future_leave = (
                         show_future_leave
                         and d > to_date
-                        and d > today
+                        and not day_has_happened(d)
                         and (
                             d in paid_map
                             or d in unpaid_map
@@ -3129,11 +3219,22 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
                         status, detail, conflict_with, resolution_badge, is_conflict = (
                             day_info(d)
                         )
-                        # A day that has not happened yet with nothing on it is not
-                        # absence: it is drawn greyed out and left out of the counts.
-                        # Leave, holidays and week-offs dated ahead keep their colour.
-                        if status == "absent" and d > today:
+                        # A day that has not happened yet is not absence, nor anything
+                        # else it may look like so far: it is drawn greyed out and left
+                        # out of the counts. Leave, holidays and week-offs dated ahead
+                        # keep their colour.
+                        if not day_has_happened(d) and status not in (
+                            "paid_leave",
+                            "unpaid_leave",
+                            "holiday",
+                            "week_off",
+                        ):
                             status, detail = "future", ""
+                            conflict_with, resolution_badge, is_conflict = (
+                                None,
+                                None,
+                                False,
+                            )
 
                         # Per-day hours computation
                         _halves = (
@@ -3167,16 +3268,14 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
                                 ):
                                     _cell_sec = att_map[d].get("at_work_second") or 0
                                 elif _halves and "P" in _halves:
-                                    _dn = _CAL_DAY_NAMES[d.weekday()]
-                                    _full = cal_shift_secs.get(_dn, 0) or 28800
+                                    _full = _expected_secs(cal_roster.day(emp, d))
                                     _cell_sec = int(_full * 0.5 * _halves.count("P"))
                                 elif _res in (
                                     "full_present",
                                     "half_present",
                                     "half_absent",
                                 ):
-                                    _dn = _CAL_DAY_NAMES[d.weekday()]
-                                    _full = cal_shift_secs.get(_dn, 0) or 28800
+                                    _full = _expected_secs(cal_roster.day(emp, d))
                                     _cell_sec = int(
                                         _full * (1.0 if _res == "full_present" else 0.5)
                                     )
@@ -3188,9 +3287,10 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
                         # The overtime of the day, shown whether or not the day was regularized.
                         _ot_kind = None
                         _ot_pending = False
-                        if d in att_map and conflict_with not in (
-                            "paid_leave",
-                            "unpaid_leave",
+                        if (
+                            d in att_map
+                            and status != "future"
+                            and conflict_with not in ("paid_leave", "unpaid_leave")
                         ):
                             _a = att_map[d]
                             _res = resolutions_map.get(d)
@@ -3474,15 +3574,7 @@ def attendance_monthly_summary_conflict_resolve(request):
     # ── GET: build resolve panel context (handles all day types) ────────────
     att_row = (
         Attendance.objects.filter(employee_id=emp, attendance_date=date)
-        .values(
-            "attendance_clock_in",
-            "attendance_clock_out",
-            "at_work_second",
-            "minimum_hour",
-            "overtime_second",
-            "attendance_overtime_approve",
-            "shift_id_id",
-        )
+        .values(*_CAL_ATTENDANCE_FIELDS)
         .first()
     )
     att_ot_approved = bool(att_row and att_row.get("attendance_overtime_approve"))
@@ -3492,7 +3584,7 @@ def attendance_monthly_summary_conflict_resolve(request):
     if _dg:
         _grace = _dg.allowed_time_in_secs or 0
 
-    day_type = None
+    _day_type = None
     worked_h = 0
     worked_m = 0
     regular_h = 0
@@ -3509,16 +3601,9 @@ def attendance_monthly_summary_conflict_resolve(request):
         _min_secs = _ss(att_row["minimum_hour"]) if att_row.get("minimum_hour") else 0
         _shift_min_secs = _min_secs
         _att_ot_sec = att_row.get("overtime_second") or 0
-        if _min_secs > 0:
-            _eff = max(0, _min_secs - _grace)
-            if _worked >= _eff:
-                day_type = "full"
-            elif _worked >= _eff / 2:
-                day_type = "half"
-            else:
-                day_type = "short" if att_row["attendance_clock_out"] else "mo"
-        else:
-            day_type = "full"
+        _day_type = day_type(
+            *day_hours(att_row), _grace, att_row["attendance_clock_out"]
+        )
         worked_h = _worked // 3600
         worked_m = (_worked % 3600) // 60
         _reg_sec = min(_worked, _min_secs) if _min_secs > 0 else _worked
@@ -3566,13 +3651,9 @@ def attendance_monthly_summary_conflict_resolve(request):
     clash_shift = ""
     if not conflict_type and part_leave_day and att_row:
         # Half-day leave: a clash only when the attendance reaches into the half on leave.
-        from employee.models import EmployeeWorkInformation as _EWI_p
-
-        _wi = _EWI_p.objects.filter(employee_id=emp).values("shift_id_id").first()
-        _times = None
-        # The shift the day was worked on; the employee's own when it was not recorded.
-        _shift_pk = att_row.get("shift_id_id") or (_wi["shift_id_id"] if _wi else None)
-        if _shift_pk:
+        _shift_pk = att_row.get("shift_id_id")
+        _times = _day_times(Roster.day_info(emp, date), _shift_pk)
+        if _times is None and _shift_pk:
             from base.models import EmployeeShiftSchedule as _ESS_p
 
             _row = (
@@ -3609,28 +3690,13 @@ def attendance_monthly_summary_conflict_resolve(request):
                 else "unpaid_leave"
             )
             conflict_label = part_leave_day[3]
-    if not conflict_type:
+    if not conflict_type and date in _hol:
         _h = Holidays.objects.filter(start_date__lte=date, end_date__gte=date).first()
-        if _h:
-            # attendance on holiday = OT; no attendance = just a holiday
-            conflict_type = "holiday_ot" if att_row else "holiday"
-            conflict_label = _h.name
-    if not conflict_type:
-        # The same rule as the calendar and the table: the roster rules the period it is assigned
-        # for, the company's week-off days apply outside it (see employee_week_off_dates).
-        _entries = list(
-            Roster.objects.filter(
-                employee_id=emp, date__range=(from_date, to_date)
-            ).values("date", "is_off")
-        )
-        _is_week_off = date in employee_week_off_dates(
-            [(e["date"], e["is_off"]) for e in _entries],
-            company_week_off_dates(from_date, to_date),
-            from_date,
-            to_date,
-        )
-        if _is_week_off:
-            conflict_type = "week_off_ot" if att_row else "week_off"
+        # attendance on holiday = OT; no attendance = just a holiday
+        conflict_type = "holiday_ot" if att_row else "holiday"
+        conflict_label = _h.name if _h else ""
+    if not conflict_type and date in _wo:
+        conflict_type = "week_off_ot" if att_row else "week_off"
 
     # Overall day status for display purposes — computed independently of
     # any AttendanceConflictResolution, so it always reflects the "natural"
@@ -3644,16 +3710,16 @@ def attendance_monthly_summary_conflict_resolve(request):
         "week_off_ot",
     ):
         natural_halves_day = natural_halves(
-            part_leave_day, day_type in ("full", "half")
+            part_leave_day, _day_type in ("full", "half")
         )
-    elif day_type == "half" and conflict_type == "":
+    elif _day_type == "half" and conflict_type == "":
         # Half the shift or more, not all of it: half present, half short on hours.
         natural_halves_day = ("P", "SH")
 
     if natural_halves_day:
         day_status = "split_natural"
     elif att_row:
-        day_status = day_type
+        day_status = _day_type
     elif conflict_type in ("paid_leave", "unpaid_leave"):
         day_status = conflict_type
     elif conflict_type == "holiday":
@@ -3743,31 +3809,7 @@ def attendance_monthly_summary_conflict_resolve(request):
                 and "P" in parse_split(existing.resolution)
             )
         ):
-            from attendance.methods.utils import strtime_seconds as _ss2
-            from base.models import EmployeeShiftSchedule as _ESS
-            from employee.models import EmployeeWorkInformation as _EWI2
-
-            _DAY_NAMES_P = [
-                "monday",
-                "tuesday",
-                "wednesday",
-                "thursday",
-                "friday",
-                "saturday",
-                "sunday",
-            ]
-            _wi2 = _EWI2.objects.filter(employee_id=emp).values("shift_id_id").first()
-            _shift2 = _wi2["shift_id_id"] if _wi2 else None
-            _full2 = 28800
-            if _shift2:
-                _day_n = _DAY_NAMES_P[date.weekday()]
-                _ss2r = (
-                    _ESS.objects.filter(shift_id=_shift2, day__day=_day_n)
-                    .values("minimum_working_hour")
-                    .first()
-                )
-                if _ss2r and _ss2r["minimum_working_hour"]:
-                    _full2 = _ss2(_ss2r["minimum_working_hour"])
+            _full2 = _expected_secs(Roster.day_info(emp, date))
             _halves2 = parse_split(existing.resolution)
             _val2 = (
                 1.0
@@ -3781,7 +3823,7 @@ def attendance_monthly_summary_conflict_resolve(request):
 
     _ph, _pm = panel_hours_sec // 3600, (panel_hours_sec % 3600) // 60
     panel_hours_label = f"{_ph}h {_pm:02d}m"
-    panel_hours_input = f"{_ph}:{_pm:02d}"
+    panel_hours_input = format_time(panel_hours_sec)
 
     resolution_value = existing.resolution if existing else None
     if resolution_value == "partial_hours":
@@ -3860,14 +3902,16 @@ def attendance_monthly_summary_conflict_resolve(request):
     _work_info = (
         _EWI_cap.objects.filter(employee_id=emp).select_related("shift_id").first()
     )
-    shift_name = (
-        _work_info.shift_id.employee_shift if _work_info and _work_info.shift_id else ""
-    )
+    _roster_day = Roster.day_info(emp, date)
+    _day_shift = _roster_day.shift or (_work_info.shift_id if _work_info else None)
+    shift_name = _day_shift.employee_shift if _day_shift else ""
     _schedule_min = 0
-    if _work_info and _work_info.shift_id_id:
+    if _roster_day.is_working:
+        _schedule_min = _ss(_roster_day.min_hours) if _roster_day.min_hours else 0
+    elif _day_shift:
         _row = (
             _ESS_cap.objects.filter(
-                shift_id=_work_info.shift_id_id,
+                shift_id=_day_shift.pk,
                 day__day=[
                     "monday",
                     "tuesday",
@@ -3890,9 +3934,6 @@ def attendance_monthly_summary_conflict_resolve(request):
     else:
         min_source = "default"
     _effective_min = _shift_min_secs or _schedule_min or 28800  # 8h default
-
-    def _hm(secs):
-        return f"{secs // 3600}:{(secs % 3600) // 60:02d}"
 
     # A holiday/week-off day that HR has regularized (Full Present/Half Day)
     # is no longer treated as 100% overtime — it gets the normal
@@ -3934,7 +3975,7 @@ def attendance_monthly_summary_conflict_resolve(request):
         "from_date": from_date,
         "to_date": to_date,
         "att_row": att_row,
-        "day_type": day_type,
+        "day_type": _day_type,
         "day_status": day_status,
         "natural_status_label": natural_status_label,
         "natural_split": bool(natural_halves_day),
@@ -3989,16 +4030,16 @@ def attendance_monthly_summary_conflict_resolve(request):
         and _ot_sec > 0
         and not _ot_eligible,
         "ot_is_approved": bool(att_row) and att_ot_approved and _ot_sec > 0,
-        "ot_approve_min_label": _hm(_ot_min_approve),
+        "ot_approve_min_label": format_time(_ot_min_approve),
         "effective_min_secs": _effective_min,
         "shift_name": shift_name,
         "min_source": min_source,
-        "min_required_label": _hm(_effective_min),
-        "ot_cutoff_label": _hm(_ot_cutoff_sec) if _ot_cutoff_sec else "",
+        "min_required_label": format_time(_effective_min),
+        "ot_cutoff_label": format_time(_ot_cutoff_sec) if _ot_cutoff_sec else "",
         "ot_holiday_cap_label": (
-            _hm(_effective_min + _ot_cutoff_sec) if _ot_cutoff_sec else ""
+            format_time(_effective_min + _ot_cutoff_sec) if _ot_cutoff_sec else ""
         ),
-        "grace_label": _hm(_grace) if _grace else "",
+        "grace_label": format_time(_grace) if _grace else "",
         "ot_cutoff_sec": _ot_cutoff_sec,
         "is_ot_day": _is_ot_day,
         "excess_h": excess_h,
@@ -4305,7 +4346,7 @@ def attendance_monthly_summary_daily_hours_edit(request):
                 total_sec = int(float(raw) * 3600)
         except (ValueError, IndexError):
             return HttpResponse(
-                _("Enter the hours as H:MM, for example 8:30."), status=400
+                _("Enter the hours as HH:MM, for example 08:30."), status=400
             )
         if total_sec < 0:
             return HttpResponse(_("Hours cannot be negative."), status=400)
@@ -4406,7 +4447,7 @@ def attendance_monthly_summary_daily_hours_edit(request):
         "date": date,
         "from_date": from_date,
         "to_date": to_date,
-        "hours_input": f"{h}:{m:02d}",
+        "hours_input": format_time(display_sec),
         "hours_label": f"{h}h {m:02d}m",
         "hours_second": display_sec,
         "computed_sec": computed_sec,

@@ -56,6 +56,20 @@ def controler_demande(demande):
     if regle.jouissance_mois and getattr(settings, "JED_CONGES_PRISE_ANTICIPEE", "oui") == "non":
         _exiger_l_anciennete(employe, regle.jouissance_mois, demande.start_date, "jed_prise_anticipee")
 
+    if demande._state.adding:
+        from jed_conges.reliquats import restant_a_poser
+
+        reste = restant_a_poser(employe, regle.code)
+        if reste > 0:
+            raise ValidationError(
+                _(
+                    "%(jours)s day(s) of carry-over remain: request them first, "
+                    "with the carry-over leave type, before this leave type."
+                )
+                % {"jours": f"{reste:g}"},
+                code="jed_reliquat_d_abord",
+            )
+
     delai = getattr(settings, "JED_CONGES_DELAI_DEMANDE", 0)
     if regle.delai_demande and delai and demande._state.adding and not _saisie_par_les_rh():
         if (demande.start_date - date.today()).days < delai:

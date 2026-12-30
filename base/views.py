@@ -156,6 +156,7 @@ from base.models import (
     EmployeeShift,
     EmployeeShiftSchedule,
     EmployeeType,
+    ForcePasswordChangeSetting,
     Holidays,
     HorillaMailTemplate,
     IntegrationApps,
@@ -261,6 +262,33 @@ def is_reportingmanger(request, instance):
         # shift/work-type requests.
         return False
     return manager == employee_work_info_manager
+
+
+def sso_login_context():
+    """What the login page needs for the single sign-on buttons; empty when no provider is set up."""
+    if not apps.is_installed("horilla_sso"):
+        return {}
+    from django.db import DatabaseError
+
+    from horilla_sso.models import SSOLoginSettings
+    from horilla_sso.providers import ready_providers
+
+    try:
+        ready = ready_providers()
+        hide = bool(ready) and SSOLoginSettings.hides_password_form()
+    except DatabaseError:
+        return {}
+    return {
+        "sso_providers": [
+            {
+                "key": provider.key,
+                "label": provider.label,
+                "url_name": provider.login_url,
+            }
+            for provider, _config in ready
+        ],
+        "hide_password_form": hide,
+    }
 
 
 def initialize_database_condition():
@@ -951,6 +979,7 @@ def login_user(request):
             "initialize_database": initialize_database_condition(),
             "form_username": form_state.get("username", ""),
             "field_errors": form_state.get("field_errors", {}),
+            **sso_login_context(),
         },
     )
 
@@ -1126,11 +1155,18 @@ def change_password(request):
     Returns:
         HttpResponse: Renders the password change form if the request method is GET or
                       the form is invalid. If the form is valid and the password is changed
-                      successfully, the page reloads with a success message.
+                      successfully, the page reloads with a success message. A POST with
+                      ``dismiss`` set clears the new-employee flag without changing the
+                      password and redirects to the home page.
     """
     user = request.user
     form = ChangePasswordForm(user=user)
     if request.method == "POST":
+        if request.POST.get("dismiss"):
+            if getattr(user, "is_new_employee", False):
+                user.is_new_employee = False
+                user.save(update_fields=["is_new_employee"])
+            return redirect("/")
         form = ChangePasswordForm(user, request.POST)
         if form.is_valid():
             new_password = form.cleaned_data["new_password"]
@@ -1191,6 +1227,12 @@ def two_factor_auth(request):
         logger.exception("two_factor_auth: could not read OTP from session")
         otp = None
 
+    employee = getattr(request.user, "employee_get", None)
+    if settings.TWO_FACTORS_AUTHENTICATION and employee and not employee.get_mail():
+        # The code goes by email, so without an address the user cannot get
+        # past this page until an administrator adds one.
+        return render(request, "base/auth/two_factor_auth.html", {"no_email": True})
+
     if request.method == "POST":
         user_otp = request.POST.get("otp") or ""
         if otp is not None and hmac.compare_digest(str(user_otp), str(otp)):
@@ -1239,6 +1281,8 @@ def send_otp(request):
         return redirect("/login/")
 
     email = employee.get_mail()
+    if not email:
+        return redirect("two-factor")
     email_backend = ConfiguredEmailBackend()
     display_email_name = email_backend.dynamic_from_email_with_display_name
 
@@ -1680,19 +1724,27 @@ def update_group_permission(
     if not instance:
         messages.error(request, _("Group not found"))
         return JsonResponse({"message": "Group not found", "type": "danger"})
+    if request.POST.get("name_update"):
+        name = (request.POST.get("name") or "").strip()
+        if len(name) < 4:
+            messages.info(request, _("At least 4 characters required"))
+            return JsonResponse({})
+        if len(name) > 150:
+            messages.error(request, _("Role name is too long"))
+            return JsonResponse({"message": "Role name is too long", "type": "danger"})
+        if Group.objects.filter(name__iexact=name).exclude(pk=instance.pk).exists():
+            messages.error(request, _("A role with this name already exists"))
+            return JsonResponse(
+                {"message": "A role with this name already exists", "type": "danger"}
+            )
+        instance.name = name
+        instance.save(update_fields=["name"])
+        messages.success(request, _("Name updated"))
+        return JsonResponse({"message": "Name updated", "type": "success"})
     form = UserGroupForm(request.POST, instance=instance)
     if form.is_valid():
         form.save()
         messages.success(request, _("Updated the permissions"))
-        return JsonResponse({})
-    if request.POST.get("name_update"):
-        name = request.POST["name"]
-        if len(name) > 3:
-            instance.name = name
-            instance.save()
-            messages.success(request, _("Name updated"))
-            return JsonResponse({"message": "Name updated", "type": "success"})
-        messages.info(request, _("At least 4 characters required"))
         return JsonResponse({})
     perms = form.cleaned_data.get("permissions")
     if not perms:
@@ -2184,11 +2236,13 @@ def mail_server_test_email(request):
             # Plain text content (fallback for email clients that do not support HTML)
             text_content = strip_tags(html_content)
 
-            email_backend = ConfiguredEmailBackend()
             emailconfig = DynamicEmailConfiguration.objects.filter(
                 id=instance_id
             ).first()
-            email_backend.configuration = emailconfig
+            # Connect with the server being tested, and report its errors
+            # even when it is set to fail silently: that is the test.
+            email_backend = ConfiguredEmailBackend(configuration=emailconfig)
+            email_backend.fail_silently = False
 
             try:
                 msg = EmailMultiAlternatives(
@@ -2206,9 +2260,12 @@ def mail_server_test_email(request):
                         msg_img.add_header("Content-ID", "<company_logo>")
                         msg.attach(msg_img)
 
-                msg.send()
+                sent = msg.send()
             except Exception as e:
                 messages.error(request, " ".join([_("Something went wrong :"), str(e)]))
+                return HorillaRedirect(request)
+            if not sent:
+                messages.error(request, _("The mail server did not accept the mail."))
                 return HorillaRedirect(request)
 
             messages.success(request, _("Mail sent successfully"))
@@ -3749,6 +3806,8 @@ def rotating_shift_assign_import(request):
         data_frame = (
             pd.read_csv(file) if file_extension == "csv" else pd.read_excel(file)
         )
+        # Files made before the heading was spelled "Badge ID" still import.
+        data_frame = data_frame.rename(columns={"Badge Id": "Badge ID"})
         work_info_dicts = data_frame.to_dict("records")
         # manager_can_enter admits any manager of anybody, so refuse the whole
         # import if it names an employee outside the caller's team. This runs
@@ -3756,7 +3815,7 @@ def rotating_shift_assign_import(request):
         # because rows are paired with employees by position, so employees
         # cannot be dropped one by one without misaligning the rest.
         badge_ids = [
-            str(row["Badge Id"]) for row in work_info_dicts if "Badge Id" in row
+            str(row["Badge ID"]) for row in work_info_dicts if "Badge ID" in row
         ]
         named_ids = list(
             Employee.objects.filter(badge_id__in=badge_ids).values_list("id", flat=True)
@@ -3794,7 +3853,7 @@ def rotating_shift_assign_import(request):
             start_date = parser.parse(str(start_date), dayfirst=True).date()
 
         for total_rows, row in enumerate(work_info_dicts, start=1):
-            employee_ids.append(row["Badge Id"])
+            employee_ids.append(row["Badge ID"])
             current_list = list(row.values())[3:]
             current_list = normalize_list(current_list)
             if start_date < datetime.today().date():
@@ -3868,7 +3927,7 @@ def rotating_shift_assign_import(request):
                 else:
                     error_message = f"Rotating Shift with ID {rshift.name} is already assigned to employee {employee}"
                     for row in work_info_dicts:
-                        if row["Badge Id"] == employee.badge_id:
+                        if row["Badge ID"] == employee.badge_id:
                             row["Employee Error"] = error_message
                             error_list.append(row)
                             break
@@ -3885,7 +3944,7 @@ def rotating_shift_assign_import(request):
         unique_error_list = []
 
         for row in error_list:
-            badge_id = row["Badge Id"]
+            badge_id = row["Badge ID"]
             if badge_id not in flg:
                 unique_error_list.append(row)
                 flg.add(badge_id)
@@ -5472,30 +5531,8 @@ def shift_request_cancel(request, id):
     ):
         messages.error(request, _("You don't have permission"))
         return JsonResponse({"result": False}) if is_ajax else HorillaRedirect(request)
-    today_date = datetime.today().date()
-    if (
-        shift_request.approved
-        and shift_request.requested_date <= today_date <= shift_request.requested_till
-        and not shift_request.is_permanent_shift
-    ):
-        shift_request.employee_id.employee_work_info.shift_id = (
-            shift_request.previous_shift_id
-        )
-        shift_request.employee_id.employee_work_info.save()
     shift_request.canceled = True
     shift_request.approved = False
-    work_info = EmployeeWorkInformation.objects.filter(
-        employee_id=shift_request.employee_id
-    )
-    if work_info.exists():
-        shift_request.employee_id.employee_work_info.shift_id = (
-            shift_request.previous_shift_id
-        )
-    if shift_request.reallocate_to and work_info.exists():
-        shift_request.reallocate_to.employee_work_info.shift_id = shift_request.shift_id
-        shift_request.reallocate_to.employee_work_info.save()
-    if work_info.exists():
-        shift_request.employee_id.employee_work_info.save()
     shift_request.save()
     messages.success(request, _("Shift request rejected"))
     notify.send(
@@ -5533,14 +5570,6 @@ def shift_allocation_request_cancel(request, id):
 
     shift_request.reallocate_canceled = True
     shift_request.reallocate_approved = False
-    work_info = EmployeeWorkInformation.objects.filter(
-        employee_id=shift_request.employee_id
-    )
-    if work_info.exists():
-        shift_request.employee_id.employee_work_info.shift_id = (
-            shift_request.previous_shift_id
-        )
-        shift_request.employee_id.employee_work_info.save()
     shift_request.save()
     messages.success(request, _("Shift request canceled"))
     notify.send(
@@ -5578,17 +5607,6 @@ def shift_request_bulk_cancel(request):
         ):
             shift_request.canceled = True
             shift_request.approved = False
-            shift_request.employee_id.employee_work_info.shift_id = (
-                shift_request.previous_shift_id
-            )
-
-            if shift_request.reallocate_to:
-                shift_request.reallocate_to.employee_work_info.shift_id = (
-                    shift_request.shift_id
-                )
-                shift_request.reallocate_to.employee_work_info.save()
-
-            shift_request.employee_id.employee_work_info.save()
             shift_request.save()
             messages.success(request, _("Shift request canceled"))
             notify.send(
@@ -5646,22 +5664,8 @@ def shift_request_approve(request, id):
         )
         return JsonResponse({"result": False}) if is_ajax else HorillaRedirect(request)
 
-    today_date = datetime.today().date()
-    if not shift_request.is_permanent_shift:
-        if shift_request.requested_date <= today_date <= shift_request.requested_till:
-            shift_request.employee_id.employee_work_info.shift_id = (
-                shift_request.shift_id
-            )
-            shift_request.employee_id.employee_work_info.save()
     shift_request.approved = True
     shift_request.canceled = False
-
-    if shift_request.reallocate_to:
-        shift_request.reallocate_to.employee_work_info.shift_id = (
-            shift_request.previous_shift_id
-        )
-        shift_request.reallocate_to.employee_work_info.save()
-
     shift_request.save()
     messages.success(request, _("Shift has been approved."))
 
@@ -5746,16 +5750,6 @@ def shift_request_bulk_approve(request):
             here the request will be approved, can send mail right here
             """
             shift_request.approved = True
-
-            if shift_request.reallocate_to:
-                shift_request.reallocate_to.employee_work_info.shift_id = (
-                    shift_request.previous_shift_id
-                )
-                shift_request.reallocate_to.employee_work_info.save()
-
-            employee_work_info = shift_request.employee_id.employee_work_info
-            employee_work_info.shift_id = shift_request.shift_id
-            employee_work_info.save()
             shift_request.save()
             messages.success(request, _("Shifts have been approved."))
             notify.send(
@@ -6090,6 +6084,12 @@ def _system_preferences_context(request):
     enabled_export_access = (
         export_access_instance is None or export_access_instance.is_enabled
     )
+    force_password_instance = ForcePasswordChangeSetting.objects.filter(
+        company_id=export_access_company
+    ).first()
+    enabled_force_password_change = (
+        force_password_instance is None or force_password_instance.is_enabled
+    )
     history_fields_form = HistoryTrackingFieldsForm(initial=history_fields_form_initial)
 
     from base.auth_backends import company_scoped_active, get_allowed_company_ids
@@ -6175,6 +6175,7 @@ def _system_preferences_context(request):
         "enabled_block_unblock": enabled_block_unblock,
         "enabled_profile_edit": enabled_profile_edit,
         "enabled_export_access": enabled_export_access,
+        "enabled_force_password_change": enabled_force_password_change,
         "prefix_form": prefix_form,
         "companies": companies,
         "selected_company_id": selected_company_id,
@@ -6667,6 +6668,45 @@ def enable_default_export_access(request):
         if request.META.get("HTTP_HX_REQUEST"):
             return HttpResponse()
         return redirect(default_export_access_settings_view)
+    return HttpResponse(status=405)
+
+
+@login_required
+@hx_request_required
+@permission_required("base.change_forcepasswordchangesetting")
+def enable_force_password_change(request):
+    """
+    Turn the forced password change for new employees on or off for the
+    session-selected company.
+
+    Parameters:
+        request (HttpRequest): POST request carrying the
+            ``enable_force_password_change`` checkbox value.
+
+    Returns:
+        HttpResponse: Empty response for HTMX requests, a redirect to System
+        Preferences otherwise, or 405 for non-POST requests.
+    """
+    if request.method == "POST":
+        enabled = request.POST.get("enable_force_password_change") == "on"
+        company = get_session_company(request)
+        instance, _created = ForcePasswordChangeSetting.objects.get_or_create(
+            company_id=company
+        )
+        instance.is_enabled = enabled
+        instance.save()
+        if enabled:
+            messages.success(
+                request, _("Forced password change for new employees has been enabled.")
+            )
+        else:
+            messages.success(
+                request,
+                _("Forced password change for new employees has been disabled."),
+            )
+        if request.META.get("HTTP_HX_REQUEST"):
+            return HttpResponse()
+        return redirect("system-preferences-view")
     return HttpResponse(status=405)
 
 

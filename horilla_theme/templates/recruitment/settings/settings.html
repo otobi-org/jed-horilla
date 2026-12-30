@@ -39,7 +39,7 @@
                 <div class="col-span-12 lg:col-span-6">
                     <div class="flex items-center justify-between mb-4">
                         <div class="flex space-x-2">
-                            <h3 class="text-sm font-medium">{% trans "Rating Visiblity" %}</h3>
+                            <h3 class="text-sm font-medium">{% trans "Rating Visibility" %}</h3>
                             <span
                                 class="oh-info mr-2"
                                 title='{% trans "By enabling the feature candidates can view their recruitment overall rating" %}'
@@ -77,15 +77,23 @@
                     <label class="text-sm font-medium mb-2 block" for="default_probation_period">
                         {% trans "Default Probation Period (Days)" %}
                     </label>
-                    <input
-                        type="number"
-                        min="0"
-                        id="default_probation_period"
-                        class="oh-input"
-                        style="max-width: 160px;"
-                        value="{{ get_default_probation_period }}"
-                        onchange="defaultProbationPeriod($(this))"
-                    />
+                    <div class="flex gap-2">
+                        <input
+                            type="number"
+                            min="0"
+                            id="default_probation_period"
+                            class="oh-input"
+                            style="max-width: 160px;"
+                            value="{{ get_default_probation_period }}"
+                        />
+                        <button
+                            type="button"
+                            class="oh-btn oh-btn--secondary h-[35px]"
+                            onclick="defaultProbationPeriod($('#default_probation_period'))"
+                        >
+                            {% trans "Save" %}
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

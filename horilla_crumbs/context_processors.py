@@ -105,6 +105,9 @@ def sync_session_ids(request, key, queryset):
 
 BREADCRUMB_URL_NAMES = {
     "monthly-summary": "Monthly Summary",
+    "geofencing-settings": _("Geofencing"),
+    "ip-restriction-settings": _("IP Restriction"),
+    "punch-treatments": _("Punch Treatments"),
     "my-dashboard": _("My Dashboard"),
     "candidate-tasks-view": _("Candidate Tasks View"),
     "ess": "Employee",
@@ -127,7 +130,7 @@ BREADCRUMB_URL_NAMES = {
     "compensation-templates": _("Pay Structures"),
     "wage-bases": _("Wage Bases"),
     "statutory-rules": _("Statutory Rules"),
-    "settings": _("Payroll Settings"),
+    "settings": _("Settings"),
     "employee-compensation": _("Employee Compensation"),
     "loans": _("Loans, Advances & Fines"),
     "reimbursements": _("Reimbursements"),
@@ -138,6 +141,9 @@ BREADCRUMB_URL_NAMES = {
     "standard": "Standard Reports",
     "explorer": "Explorer",
     "work-status": _("Work Status"),
+    "surveys-view": _("All Surveys"),
+    "library": _("Library"),
+    "survey-detail": _("Survey Details"),
 }
 
 # Pages whose crumb is named by the page, not by the URL word it ends in: the steps of a new
@@ -300,6 +306,9 @@ sidebar_urls = [
     "default-export-access",
     "encashment-settings-view",
     "attendance-rule-view",
+    "geofencing-settings",
+    "ip-restriction-settings",
+    "punch-treatments",
     "leave-rules-view",
     "restrict-leaves-view",
     "holidays-view",
@@ -816,6 +825,17 @@ def breadcrumbs(request):
                     existing = existing[: position + 1]
                     request.session["breadcrumbs"] = existing
                     break
+            else:
+                if "HTTP_HX_REQUEST" in request.META:
+                    # A fragment the page loads (the Employees list) can
+                    # repeat the page's own query, flag included: it is not
+                    # the page, so it must not reshape the trail.
+                    return {"breadcrumbs": existing}
+                # A crumb that redirects (Employee goes to its dashboard) lands
+                # on a page that is not in the trail: the trail starts again
+                # from that page, as the crumb was a step back, not forward.
+                existing = build_breadcrumbs(request)
+                request.session["breadcrumbs"] = existing
             return {"breadcrumbs": existing}
 
         local_trail = build_breadcrumbs(request)
@@ -875,11 +895,21 @@ def breadcrumbs(request):
         return {"breadcrumbs": fallback}
 
 
+def _redirect_keeping_query(request, url_name):
+    """
+    Redirect to ``url_name`` with the request's query string, so a crumb's
+    ``breadcrumb_nav=true`` reaches the page the section redirects to.
+    """
+    url = reverse(url_name)
+    query = request.META.get("QUERY_STRING", "")
+    return redirect(f"{url}?{query}" if query else url)
+
+
 def _section_redirect(url_name):
     """Return a named redirect view that stores its destination for breadcrumb permission checks."""
 
     def _redirect(request):
-        return redirect(url_name)
+        return _redirect_keeping_query(request, url_name)
 
     _redirect._redirect_to = url_name
     return _redirect
@@ -887,8 +917,8 @@ def _section_redirect(url_name):
 
 def _leave_redirect(request):
     if request.user.has_perm("leave.view_leaverequest"):
-        return redirect("leave-dashboard")
-    return redirect("user-request-view")
+        return _redirect_keeping_query(request, "leave-dashboard")
+    return _redirect_keeping_query(request, "user-request-view")
 
 
 def _attendance_redirect(request):
@@ -899,8 +929,8 @@ def _attendance_redirect(request):
         or request.user.has_perm("attendance.view_attendance")
         or is_reportingmanager(request.user)
     ):
-        return redirect("attendance-dashboard")
-    return redirect("attendance-view")
+        return _redirect_keeping_query(request, "attendance-dashboard")
+    return _redirect_keeping_query(request, "attendance-view")
 
 
 def _employee_redirect(request):
@@ -909,8 +939,8 @@ def _employee_redirect(request):
     if request.user.has_perm("employee.view_employee") or is_reportingmanager(
         request.user
     ):
-        return redirect("employee-dashboard")
-    return redirect("ess-dashboard")
+        return _redirect_keeping_query(request, "employee-dashboard")
+    return _redirect_keeping_query(request, "ess-dashboard")
 
 
 urlpatterns.append(path("recruitment/", _section_redirect("recruitment-dashboard")))

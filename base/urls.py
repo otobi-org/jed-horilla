@@ -1347,7 +1347,7 @@ urlpatterns = [
         name="update-announcement-expire-days",
     ),
     path(
-        "settings/encashment-settings-view/",
+        "payroll/encashment-settings-view/",
         views.encashment_general_settings_view,
         name="encashment-settings-view",
     ),
@@ -1380,6 +1380,11 @@ urlpatterns = [
         "enable-default-export-access/",
         views.enable_default_export_access,
         name="enable-default-export-access",
+    ),
+    path(
+        "enable-force-password-change/",
+        views.enable_force_password_change,
+        name="enable-force-password-change",
     ),
     path(
         "settings/update-language-settings/",

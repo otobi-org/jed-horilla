@@ -2,6 +2,7 @@ import calendar
 import logging
 import math
 import operator
+import re
 import threading
 from datetime import date, datetime, timedelta
 
@@ -20,9 +21,7 @@ from django.utils.translation import gettext_lazy as _
 from base.horilla_company_manager import HorillaCompanyManager
 from base.models import (
     Company,
-    CompanyLeaves,
     Department,
-    Holidays,
     JobPosition,
     MultipleApprovalCondition,
     clear_messages,
@@ -37,9 +36,9 @@ from horilla_audit.models import HorillaAuditInfo, HorillaAuditLog
 from horilla_views.cbv_methods import render_template
 from leave.methods import (
     calculate_requested_days,
-    company_leave_dates_list,
     due_available_leaves,
-    holiday_dates_list,
+    effective_requested_days,
+    excluded_leave_dates,
 )
 from leave.threading import LeaveClashThread
 
@@ -242,6 +241,16 @@ class LeaveTypeCondition(HorillaModel):
             )
 
 
+RESET_RULE_FIELDS = (
+    "reset",
+    "reset_based",
+    "reset_month",
+    "reset_day",
+    "reset_weekend",
+    "custom_reset_days",
+)
+
+
 class LeaveType(HorillaModel):
     icon = models.ImageField(
         null=True, blank=True, upload_to=upload_path, verbose_name=_("Icon")
@@ -368,6 +377,19 @@ class LeaveType(HorillaModel):
 
     class Meta:
         ordering = ["-id"]
+
+    @classmethod
+    def carryforward_in_use(cls):
+        """
+        True if any leave type carries leave forward, or any balance still
+        holds carried-forward days. When neither is true, carryforward_days
+        is always 0 and total_leave_days always equals available_days, so
+        the balance screens leave both out.
+        """
+        return (
+            cls.objects.exclude(carryforward_type="no carryforward").exists()
+            or AvailableLeave.objects.filter(carryforward_days__gt=0).exists()
+        )
 
     def get_avatar(self):
         """
@@ -501,18 +523,35 @@ class LeaveType(HorillaModel):
             return self.assignment_expiry_date(assigned_date)
         return self.carryforward_expire_date or assigned_date
 
+    def capped_carryforward(self, days):
+        """
+        Return how many of ``days`` can be carried forward: all of them when
+        no carryforward maximum is set.
+        """
+        if self.carryforward_max is None:
+            return days
+        return min(days, self.carryforward_max)
+
     def save(self, *args, **kwargs):
         from base.auth_backends import stamp_company_on_create
 
         stamp_company_on_create(self)
 
-        if (
-            self.carryforward_type != "no carryforward"
-            and self.carryforward_max is None
-        ):
-            self.carryforward_max = math.inf
+        # No maximum means unlimited carryforward and is stored as NULL, see
+        # capped_carryforward(). Infinity, which was stored for it before,
+        # is not valid JSON, so the audit log entry for the save failed.
+        if self.carryforward_max is not None and math.isinf(self.carryforward_max):
+            self.carryforward_max = None
         if self.pk and LeaveType.objects.get(id=self.pk).is_compensatory_leave:
             self.is_compensatory_leave = True
+
+        previous_rule = None
+        if self.pk:
+            previous_rule = (
+                LeaveType._base_manager.filter(pk=self.pk)
+                .values(*RESET_RULE_FIELDS)
+                .first()
+            )
 
         previous_expire_date = None
         if self.pk:
@@ -542,6 +581,16 @@ class LeaveType(HorillaModel):
 
         super().save()
 
+        # A changed reset rule moves the next reset of the balances along with it.
+        if (
+            previous_rule
+            and self.reset
+            and any(
+                previous_rule[name] != getattr(self, name) for name in RESET_RULE_FIELDS
+            )
+        ):
+            self.resync_reset_dates()
+
         # An admin changing the shared first expiry date applies it to the
         # existing balances too, so every employee expires together.
         if (
@@ -552,6 +601,42 @@ class LeaveType(HorillaModel):
             AvailableLeave.objects.filter(leave_type_id=self).update(
                 expired_date=self.carryforward_expire_date
             )
+
+    def resync_reset_dates(self, today=None):
+        """
+        Point the next reset of every balance of this type at the type's own schedule.
+
+        A balance keeps its next reset date, so one assigned before the schedule was changed would keep resetting
+        on the old dates. A balance whose reset is already due is left for the scheduler to apply first.
+        Returns how many balances moved.
+        """
+        today = today or timezone.localdate()
+        moved = 0
+        # A balance brought forward at an approval has already had the resets up to its leave.
+        ahead = LeaveRequest._base_manager.filter(
+            leave_type_id=self,
+            status__in=["approved", "cancel_requested"],
+            provided_cycle__gt=today,
+        ).values_list("employee_id", flat=True)
+        balances = (
+            AvailableLeave._base_manager.filter(leave_type_id=self)
+            .filter(Q(reset_date__isnull=True) | Q(reset_date__gt=today))
+            .exclude(employee_id__in=list(ahead))
+        )
+        for balance in balances:
+            balance.leave_type_id = self
+            try:
+                following = balance.set_reset_date(
+                    assigned_date=today, available_leave=balance
+                )
+            except (TypeError, ValueError):  # a schedule missing its month or day
+                continue
+            if following != balance.reset_date:
+                AvailableLeave._base_manager.filter(pk=balance.pk).update(
+                    reset_date=following
+                )
+                moved += 1
+        return moved
 
     def __str__(self):
         return self.name
@@ -768,6 +853,12 @@ class AvailableLeave(HorillaModel):
         ],
     )
 
+    # Read by DynamicBulkUpdateForm.save(). A bulk update is otherwise one SQL
+    # UPDATE, which skips save(): total_leave_days kept the old figure and no
+    # history row was written, so the change was missing from the leave
+    # ledger (build_ledger) and the audit log.
+    bulk_update_with_save = True
+
     class Meta:
         unique_together = ("leave_type_id", "employee_id")
 
@@ -811,6 +902,23 @@ class AvailableLeave(HorillaModel):
         """
         return f"{self.employee_id.get_department()} / {self.employee_id.get_job_position()}"
 
+    def available_days_display(self):
+        """
+        Available days, or "No Limit" for a leave type without a limit (its
+        balance is stored as a large placeholder number).
+        """
+        if self.leave_type_id.limit_leave:
+            return self.available_days
+        return _("No Limit")
+
+    def total_leave_days_display(self):
+        """
+        Total leave days, or "No Limit" for a leave type without a limit.
+        """
+        if self.leave_type_id.limit_leave:
+            return self.total_leave_days
+        return _("No Limit")
+
     def forcasted_leaves(self, date):
         if isinstance(date, str):
             date = datetime.strptime(date, "%Y-%m-%d").date()
@@ -824,10 +932,9 @@ class AvailableLeave(HorillaModel):
 
     def update_carryforward(self):
         if self.leave_type_id.carryforward_type != "no carryforward":
-            if self.leave_type_id.carryforward_max >= self.total_leave_days:
-                self.carryforward_days = self.total_leave_days
-            else:
-                self.carryforward_days = self.leave_type_id.carryforward_max
+            self.carryforward_days = self.leave_type_id.capped_carryforward(
+                self.total_leave_days
+            )
         else:
             # Otherwise a stale carryforward_days value (e.g. left over
             # from before the policy was switched to "no carryforward")
@@ -940,7 +1047,29 @@ class AvailableLeave(HorillaModel):
         Returns a list of dicts: {date, label, credit, debit, balance},
         newest first (matching how the ledger sidebar displays it).
         """
-        history_rows = list(self.history.order_by("history_date"))
+        from leave.services import (
+            PROVIDED_EXPIRY,
+            PROVIDED_RESET,
+            PROVIDED_TAKEN,
+            PROVIDED_UNDONE,
+        )
+
+        history_rows = []
+        for row in self.history.order_by("history_date", "history_id"):
+            reason = row.history_change_reason or ""
+            if reason.startswith(PROVIDED_UNDONE):
+                # An approval that was undone (the balance went back to how it was): the resets it brought
+                # forward, its leave row and this row cancel out, so none of them is listed.
+                if history_rows and (
+                    history_rows[-1].history_change_reason or ""
+                ).startswith(PROVIDED_TAKEN):
+                    history_rows.pop()
+                while history_rows and (
+                    history_rows[-1].history_change_reason or ""
+                ).startswith((PROVIDED_RESET, PROVIDED_EXPIRY)):
+                    history_rows.pop()
+                continue
+            history_rows.append(row)
         if not history_rows:
             return []
 
@@ -984,6 +1113,7 @@ class AvailableLeave(HorillaModel):
             employee_id=self.employee_id,
             start_date__gte=self.assigned_date,
             status__in=["approved", "cancel_requested"],
+            provided_cycle__isnull=True,  # brought forward at approval: its own "Forecasted leave taken" row
         ):
             approved_snapshot = (
                 request.history.filter(status="approved")
@@ -996,6 +1126,15 @@ class AvailableLeave(HorillaModel):
                 else request.start_date
             )
             approved_by_date.setdefault(approval_date, []).append(request)
+
+        # Leaves approved ahead of their cycle (the balance was brought forward to it), oldest first.
+        applied_bookings = list(
+            LeaveRequest._base_manager.filter(
+                leave_type_id=self.leave_type_id,
+                employee_id=self.employee_id,
+                provided_cycle__isnull=False,
+            ).order_by("provided_cycle", "start_date", "pk")
+        )
 
         entries = []
         first = history_rows[0]
@@ -1056,8 +1195,20 @@ class AvailableLeave(HorillaModel):
                 )
             ):
                 continue
-            entry_date = as_date(current.history_date)
-            source, by = reason_source(current)
+            reason = current.history_change_reason or ""
+            provided_on = provided_date(
+                reason
+            )  # a reset, expiry or leave brought forward at approval
+            entry_date = provided_on or as_date(current.history_date)
+            source, by = (None, None) if provided_on else reason_source(current)
+            provided_label = None
+            if provided_on and kind == "reset":
+                provided_label = _("Leave Reset")
+            elif provided_on and kind == "carryforward_expired":
+                provided_label = _("Carryforward Expired")
+            elif provided_on and reason.startswith("Forecasted leave refunded"):
+                kind = "refund"
+                provided_label = _("Leave Refunded")
             breakdown = {
                 "available_before": available_before,
                 "available_after": available_after,
@@ -1075,11 +1226,13 @@ class AvailableLeave(HorillaModel):
                         **breakdown,
                         "kind": kind if kind != "other" else "allocation",
                         "date": entry_date,
-                        "label": (
+                        "label": provided_label
+                        or (
                             _(current.history_change_reason)
                             if current.history_change_reason
                             else _("Balance updated")
                         ),
+                        "provided": bool(provided_label),
                         "credit": delta,
                         "debit": 0,
                         "carryforward_amount": 0,
@@ -1088,14 +1241,44 @@ class AvailableLeave(HorillaModel):
                     }
                 )
             else:
-                label = (
+                label = provided_label or (
                     _(current.history_change_reason)
                     if current.history_change_reason
                     else None
                 )
+                carryforward_amount = 0
+                if reason.startswith("Forecasted leave taken"):
+                    # The leave charged to that cycle: the one whose days match, else the first. A leave
+                    # cancelled since has its days zeroed, so the cycle is what identifies it.
+                    same_cycle = [
+                        r for r in applied_bookings if r.provided_cycle == provided_on
+                    ]
+                    booking = next(
+                        (
+                            r
+                            for r in same_cycle
+                            if round(
+                                r.approved_available_days
+                                + r.approved_carryforward_days,
+                                2,
+                            )
+                            == -delta
+                        ),
+                        same_cycle[0] if same_cycle else None,
+                    )
+                    if booking:
+                        applied_bookings.remove(booking)
+                        label = _("Leave taken (%(start)s - %(end)s)") % {
+                            "start": booking.start_date,
+                            "end": booking.end_date or booking.start_date,
+                        }
+                        carryforward_amount = round(
+                            booking.approved_carryforward_days or 0, 2
+                        )
+                    else:
+                        label = _("Leave taken")
                 if not label:
                     matches = approved_by_date.get(entry_date)
-                    carryforward_amount = 0
                     if matches:
                         request = matches.pop(0)
                         label = _("Leave taken (%(start)s - %(end)s)") % {
@@ -1107,12 +1290,12 @@ class AvailableLeave(HorillaModel):
                         )
                     else:
                         label = _("Balance updated")
-                else:
-                    carryforward_amount = 0
                 entries.append(
                     {
                         **breakdown,
                         "kind": kind if kind != "other" else "taken",
+                        "provided": bool(provided_label)
+                        or reason.startswith("Forecasted leave taken"),
                         "date": entry_date,
                         "label": label,
                         "credit": 0,
@@ -1207,8 +1390,8 @@ class AvailableLeave(HorillaModel):
             (self.available_days or 0) + (self.carryforward_days or 0), 2
         )
         if self.leave_type_id.carryforward_type != "no carryforward":
-            forecasted_carryforward = min(
-                current_total, self.leave_type_id.carryforward_max or 0
+            forecasted_carryforward = self.leave_type_id.capped_carryforward(
+                current_total
             )
         else:
             forecasted_carryforward = 0
@@ -1228,6 +1411,24 @@ class AvailableLeave(HorillaModel):
             "credit": round(forecasted_total - current_total, 2),
             "balance": forecasted_total,
         }
+
+    def provided_ahead_days(self):
+        """Days of approved leaves charged to cycles that have not started yet (the balance was brought forward)."""
+        today = timezone.localdate()
+        return round(
+            sum(
+                (approved_available or 0) + (approved_carryforward or 0)
+                for approved_available, approved_carryforward in LeaveRequest._base_manager.filter(
+                    employee_id=self.employee_id_id,
+                    leave_type_id=self.leave_type_id_id,
+                    status__in=["approved", "cancel_requested"],
+                    provided_cycle__gt=today,
+                ).values_list(
+                    "approved_available_days", "approved_carryforward_days"
+                )
+            ),
+            2,
+        )
 
     def is_reset_due(self, today_date=None):
         """
@@ -1307,8 +1508,38 @@ class AvailableLeave(HorillaModel):
         self.carryforward_days = round(max(self.carryforward_days, 0), 3)
 
     def save(self, *args, **kwargs):
+        steps = self.__dict__.pop("_provided_steps", None)
+        if steps:
+            # Resets brought forward at an approval (see services.provide_resets): one history row each, then the
+            # balance goes on to be saved as it is now.
+            final = (
+                self.available_days,
+                self.carryforward_days,
+                getattr(self, "_change_reason", None),
+            )
+            for step in steps:
+                self.available_days = step["available"]
+                self.carryforward_days = step["carryforward"]
+                self._change_reason = step["reason"]
+                self.pre_save_processing()
+                super().save()
+            self.available_days, self.carryforward_days, self._change_reason = final
+            if self._change_reason is None:
+                del self._change_reason
         self.pre_save_processing()
         super().save(*args, **kwargs)
+
+
+PROVIDED_REASON = re.compile(
+    r"^(?:Leave reset provided|Carryforward expired provided|Forecasted leave taken|Forecasted leave refunded)"
+    r": (\d{4}-\d{2}-\d{2})$"
+)
+
+
+def provided_date(reason):
+    """The reset date a history row's reason names when it was brought forward at an approval, or ``None``."""
+    found = PROVIDED_REASON.match(reason or "")
+    return datetime.strptime(found.group(1), "%Y-%m-%d").date() if found else None
 
 
 def restrict_leaves(restri):
@@ -1335,41 +1566,38 @@ def leave_requested_dates(start_date, end_date):
 
 
 def cal_effective_requested_days(
-    start_date, end_date, leave_type_id, requested_days, employee=None
+    start_date,
+    end_date,
+    leave_type_id,
+    requested_days,
+    employee=None,
+    start_date_breakdown="full_day",
+    end_date_breakdown="full_day",
 ):
     """
-    Calculates the effective requested leave days by accounting for
-    holidays and company leave days.
+    The requested leave days less the holidays and week-offs the leave type excludes.
+
+    Parameters:
+        start_date: first date of the leave.
+        end_date: last date of the leave, or None for a single day.
+        leave_type_id: the LeaveType; its exclude_holiday and exclude_company_leave decide.
+        requested_days: the days requested before any exclusion.
+        employee: an Employee instance or id, or None for the company-wide days off.
+        start_date_breakdown: "full_day" or a half day, for the first date.
+        end_date_breakdown: "full_day" or a half day, for the last date.
+
+    Returns:
+        the requested days less one day for each excluded date, or half a day for an
+        excluded first or last date that is a half day.
     """
-    requested_dates = leave_requested_dates(start_date, end_date)
-    holiday_qs = Holidays.objects.all()
-    if employee:
-        holiday_qs = Holidays.objects.filter(
-            Q(is_specific=False) | Q(employees=employee)
-        )
-    holidays = set(holiday_dates_list(holiday_qs))
-    company_leave_dates = set(
-        company_leave_dates_list(CompanyLeaves.objects.all(), start_date, end_date)
-    )
-
-    if (
-        leave_type_id.exclude_company_leave == "yes"
-        and leave_type_id.exclude_holiday == "yes"
+    last_date = end_date or start_date
+    for leave_date in excluded_leave_dates(
+        employee, start_date, last_date, leave_type_id
     ):
-        total_leaves = holidays.union(company_leave_dates)
-        total_leave_count = sum(date in total_leaves for date in requested_dates)
-        return requested_days - total_leave_count
-
-    if leave_type_id.exclude_holiday == "yes":
-        holiday_count = sum(date in holidays for date in requested_dates)
-        requested_days -= holiday_count
-
-    if leave_type_id.exclude_company_leave == "yes":
-        company_leave_count = sum(
-            date in company_leave_dates for date in requested_dates
+        half = (leave_date == start_date and start_date_breakdown != "full_day") or (
+            leave_date == last_date and end_date_breakdown != "full_day"
         )
-        requested_days -= company_leave_count
-
+        requested_days -= 0.5 if half else 1
     return requested_days
 
 
@@ -1427,6 +1655,15 @@ class LeaveRequest(HorillaModel):
     )
     approved_available_days = models.FloatField(default=0)
     approved_carryforward_days = models.FloatField(default=0)
+    provided_cycle = models.DateField(
+        null=True,
+        blank=True,
+        editable=False,
+        help_text=_(
+            "The reset that starts the cycle this leave was charged to, when the balance was brought forward "
+            "to it at approval."
+        ),
+    )
     reject_reason = models.TextField(
         blank=True, verbose_name=_("Rejection Reason"), max_length=255
     )
@@ -1685,7 +1922,11 @@ class LeaveRequest(HorillaModel):
                 .values_list("total_leave_days", flat=True)
                 .first()
             )
-        return "-" if balance is None else f"{round(balance, 2):g}"
+        if balance is None:
+            return "-"
+        if not self.leave_type_id.limit_leave:
+            return _("No Limit")
+        return f"{round(balance, 2):g}"
 
     def penalty_col(self):
         """
@@ -1883,75 +2124,6 @@ class LeaveRequest(HorillaModel):
             requested_dates.append(date)
         return requested_dates
 
-    def holiday_dates(self):
-        """
-        :return: this functions returns a list of all holiday dates.
-        """
-        holiday_dates = []
-        holidays = Holidays.objects.filter(
-            Q(is_specific=False) | Q(employees=self.employee_id)
-        )
-        for holiday in holidays:
-            holiday_start_date = holiday.start_date
-            holiday_end_date = holiday.end_date
-            if holiday_end_date is None:
-                holiday_end_date = holiday_start_date
-            holiday_days = holiday_end_date - holiday_start_date
-            for i in range(holiday_days.days + 1):
-                date = holiday_start_date + timedelta(i)
-                holiday_dates.append(date)
-        return holiday_dates
-
-    def company_leave_dates(self):
-        """
-        :return: This function returns a list of all company leave dates,
-        covering every year from the start date to the end date"""
-        from datetime import date
-
-        company_leaves = CompanyLeaves.objects.all()
-        company_leave_dates = []
-        if self:
-            start_year = self.start_date.year
-            end_year = (self.end_date or self.start_date).year
-        else:
-            start_year = end_year = date.today().year
-        for year in range(start_year, max(start_year, end_year) + 1):
-            for company_leave in company_leaves:
-                based_on_week = company_leave.based_on_week
-                based_on_week_day = company_leave.based_on_week_day
-                for month in range(1, 13):
-                    if based_on_week != None:
-                        # Set Sunday as the first day of the week
-                        calendar.setfirstweekday(6)
-                        month_calendar = calendar.monthcalendar(year, month)
-                        try:
-                            weeks = month_calendar[int(based_on_week)]
-                            weekdays_in_weeks = [day for day in weeks if day != 0]
-                            for day in weekdays_in_weeks:
-                                date = datetime.strptime(
-                                    f"{year}-{month:02}-{day:02}", "%Y-%m-%d"
-                                ).date()
-                                if (
-                                    date.weekday() == int(based_on_week_day)
-                                    and date not in company_leave_dates
-                                ):
-                                    company_leave_dates.append(date)
-                        except IndexError:
-                            pass
-                    else:
-                        # Set Monday as the first day of the week
-                        calendar.setfirstweekday(0)
-                        month_calendar = calendar.monthcalendar(year, month)
-                        for week in month_calendar:
-                            if week[int(based_on_week_day)] != 0:
-                                date = datetime.strptime(
-                                    f"{year}-{month:02}-{week[int(based_on_week_day)]:02}",
-                                    "%Y-%m-%d",
-                                ).date()
-                                if date not in company_leave_dates:
-                                    company_leave_dates.append(date)
-        return company_leave_dates
-
     def leaveoverlapping(self):
         """
         Checks for overlapping leave requests based on the current instance's dates and employee.
@@ -1977,20 +2149,34 @@ class LeaveRequest(HorillaModel):
 
         return overlapping_requests
 
-    def save(self, *args, **kwargs):
-        self.requested_days = calculate_requested_days(
+    def calculate_effective_requested_days(self):
+        """
+        Effective requested days for this request, exactly as ``save()``
+        will store them in ``requested_days`` -- without writing to the
+        database.
+
+        This reuses the same calculation ``save()`` performs (raw days from
+        the date breakdowns, minus excluded holidays and company days off,
+        including the half-day adjustment for an endpoint that is itself
+        an off day), so a caller that needs the days before the first
+        save -- the self-service auto-approval paths, where
+        ``requested_days`` is still ``None`` on the unsaved instance
+        (horilla/horilla-hr#1415) -- charges exactly what the saved
+        request will carry. Sets ``self.requested_days`` in memory;
+        nothing is saved.
+        """
+        self.requested_days = effective_requested_days(
+            self.employee_id,
             self.start_date,
             self.end_date,
+            self.leave_type_id,
             self.start_date_breakdown,
             self.end_date_breakdown,
         )
-        if (
-            self.leave_type_id.exclude_company_leave == "yes"
-            and self.leave_type_id.exclude_holiday == "yes"
-        ):
-            self.exclude_all_leaves()
-        else:
-            self.exclude_leaves()
+        return self.requested_days
+
+    def save(self, *args, **kwargs):
+        self.calculate_effective_requested_days()
 
         if self.status in ["cancelled", "rejected"]:
             self.leave_clashes_count = 0
@@ -2043,6 +2229,22 @@ class LeaveRequest(HorillaModel):
                         manager_id=manager,
                     )
 
+    @property
+    def approves_ahead(self):
+        """A waiting request the balance now falls short of: approving it brings the balance forward."""
+        if self.status != "requested" or not self.end_date:
+            return False
+        from leave import forecast
+
+        available = AvailableLeave.objects.filter(
+            employee_id=self.employee_id_id, leave_type_id=self.leave_type_id_id
+        ).first()
+        if not available:
+            return False
+        return forecast.check(
+            available, self.end_date, self.requested_days, exclude=self
+        ).ahead
+
     def clean(self):
         cleaned_data = super().clean()
         leave_type = getattr(self, "leave_type_id", None)
@@ -2094,7 +2296,15 @@ class LeaveRequest(HorillaModel):
                 )
 
         # Past date restriction
-        if not request.user.is_superuser:
+        from base.methods import check_manager
+
+        requester = getattr(request.user, "employee_get", None)
+        is_exempt = request.user.is_superuser or (
+            requester is not None
+            and requester != self.employee_id
+            and check_manager(requester, self)
+        )
+        if not is_exempt:
             emp_company = getattr(
                 getattr(self.employee_id, "employee_work_info", None),
                 "company_id",
@@ -2123,6 +2333,8 @@ class LeaveRequest(HorillaModel):
             leave_type_id=leave_type,
             requested_days=requested_days,
             employee=self.employee_id,
+            start_date_breakdown=self.start_date_breakdown,
+            end_date_breakdown=self.end_date_breakdown,
         )
 
         if effective_requested_days <= 0:
@@ -2134,28 +2346,17 @@ class LeaveRequest(HorillaModel):
                 )
             )
 
-        leave_dates = leave_requested_dates(self.start_date, self.end_date)
-        month_year = [f"{date.year}-{date.strftime('%m')}" for date in leave_dates]
-        today = datetime.today()
-        unique_dates = list(set(month_year))
-        if f"{today.month}-{today.year}" in unique_dates:
-            unique_dates.remove(f"{today.strftime('%m')}-{today.year}")
+        # The balance of the day the leave ends counts, after any reset before it.
+        # Other requests still waiting for a decision are held against it too.
+        from leave import forecast
 
-        forcated_days = available_leave.forcasted_leaves(self.start_date)
-
-        available_days = available_leave.available_days or 0
-        carryforward_days = available_leave.carryforward_days or 0
-        carryforward_max = available_leave.leave_type_id.carryforward_max or 0
-        carryforward_type = available_leave.leave_type_id.carryforward_type
-
-        if carryforward_type in ["carryforward", "carryforward expire"]:
-            carryforward_days = min(carryforward_days, carryforward_max)
-        elif carryforward_type == "no carryforward":
-            carryforward_days = 0
-
-        total_leave_days = available_days + carryforward_days + forcated_days
-
-        if not effective_requested_days <= total_leave_days:
+        if not forecast.check(
+            available_leave,
+            self.end_date,
+            effective_requested_days,
+            exclude=self,
+            include_pending=True,
+        ).ok:
             raise ValidationError(
                 _("Does not have sufficient leave balance for the requested dates.")
             )
@@ -2208,66 +2409,15 @@ class LeaveRequest(HorillaModel):
 
         return cleaned_data
 
-    def exclude_all_leaves(self):
-        requested_dates = self.requested_dates()
-        holiday_dates = self.holiday_dates()
-        company_leave_dates = self.company_leave_dates()
-        total_leaves = list(set(holiday_dates + company_leave_dates))
-        total_leave_count = sum(
-            requested_date in total_leaves for requested_date in requested_dates
-        )
-
-        # A half day that is itself an off day was counted as 0.5 but a full 1
-        # is subtracted for it, so add the 0.5 back once per such end date.
-        half_off_days = {
-            day
-            for day, breakdown in (
-                (self.start_date, self.start_date_breakdown),
-                (self.end_date, self.end_date_breakdown),
-            )
-            if day in total_leaves and breakdown != "full_day"
-        }
-        self.requested_days += 0.5 * len(half_off_days)
-
-        self.requested_days = self.requested_days - total_leave_count
-
-    def exclude_leaves(self):
-        holiday_count = 0
-        if self.leave_type_id.exclude_holiday == "yes":
-            requested_dates = self.requested_dates()
-            holiday_dates = self.holiday_dates()
-            for requested_date in requested_dates:
-                if requested_date in holiday_dates:
-                    holiday_count += 1
-            self.requested_days = self.requested_days - holiday_count
-        if self.leave_type_id.exclude_company_leave == "yes":
-            requested_dates = self.requested_dates()
-            company_leave_dates = self.company_leave_dates()
-            company_leave_count = sum(
-                requested_date in company_leave_dates
-                for requested_date in requested_dates
-            )
-            self.requested_days = self.requested_days - company_leave_count
-
     def no_approval(self):
         employee_id = self.employee_id
         leave_type_id = self.leave_type_id
         available_leave = AvailableLeave.objects.get(
             leave_type_id=leave_type_id, employee_id=employee_id
         )
-        if self.requested_days > available_leave.available_days:
-            leave = self.requested_days - available_leave.available_days
-            self.approved_available_days = available_leave.available_days
-            available_leave.available_days = 0
-            available_leave.carryforward_days = (
-                available_leave.carryforward_days - leave
-            )
-            self.approved_carryforward_days = leave
-        else:
-            available_leave.available_days = (
-                available_leave.available_days - self.requested_days
-            )
-            self.approved_available_days = self.requested_days
+        from leave.services import charge_leave_request
+
+        charge_leave_request(self, available_leave)
         self.status = "approved"
         available_leave.save()
 

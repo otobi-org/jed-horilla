@@ -16048,8 +16048,8 @@ msgstr "Une journée ne peut pas dépasser 24 heures."
 
 #: attendance/templates/attendance/monthly_summary/conflict_resolve_panel.html:455
 #: attendance/views/summary.py:4308
-msgid "Enter the hours as H:MM, for example 8:30."
-msgstr "Saisissez les heures au format H:MM, par exemple 8:30."
+msgid "Enter the hours as HH:MM, for example 08:30."
+msgstr "Saisissez les heures au format HH:MM, par exemple 08:30."
 
 #: attendance/templates/attendance/monthly_summary/conflict_resolve_panel.html:456
 msgid "More than 15 hours in a day"
@@ -21301,7 +21301,7 @@ msgid "Badge ID Prefix"
 msgstr "Préfixe du matricule"
 
 #: base/sidebar.py:204
-msgid "Prefix added to employee badge IDs e.g. EMP0001"
+msgid "Prefix added to employee Badge IDs e.g. EMP0001"
 msgstr "Préfixe ajouté aux matricules des agents, par ex. EMP0001"
 
 #: base/sidebar.py:208
@@ -30785,7 +30785,7 @@ msgstr "Préfixe du matricule"
 
 #: employee/templates/settings/settings.html:20
 #: horilla_theme/templates/settings/settings.html:23
-msgid "Set initial badge-id"
+msgid "Set initial Badge ID"
 msgstr "Définir le matricule initial"
 
 #: employee/templates/tabs/add_note.html:14
@@ -40315,7 +40315,7 @@ msgid "Asset User"
 msgstr "Utilisateur du matériel"
 
 #: horilla_theme/templates/report/asset_report.html:1217
-msgid "Asset User Badge Id"
+msgid "Asset User Badge ID"
 msgstr "Matricule de l'utilisateur du matériel"
 
 #: horilla_theme/templates/report/asset_report.html:1240
@@ -40739,11 +40739,11 @@ msgstr "Rapports d'évaluations"
 #: horilla_theme/templates/report/pms_report.html:1332
 #: horilla_theme/templates/report/pms_report.html:1348
 #: horilla_theme/templates/report/recruitment_report.html:1382
-msgid "Manager Badge Id"
+msgid "Manager Badge ID"
 msgstr "Matricule du responsable"
 
 #: horilla_theme/templates/report/pms_report.html:1334
-msgid "Assignee Badge Id"
+msgid "Assignee Badge ID"
 msgstr "Matricule de l'assigné"
 
 #: horilla_theme/templates/report/pms_report.html:1335
@@ -40765,7 +40765,7 @@ msgstr "Titre de l'évaluation"
 
 #: horilla_theme/templates/report/pms_report.html:1346
 #: horilla_theme/templates/report/pms_report.html:1356
-msgid "Employee Badge Id"
+msgid "Employee Badge ID"
 msgstr "Matricule de l'agent"
 
 #: horilla_theme/templates/report/pms_report.html:1350
@@ -40992,7 +40992,7 @@ msgid "Stage Manager"
 msgstr "Responsable d'étape"
 
 #: horilla_theme/templates/report/recruitment_report.html:1398
-msgid "Stage Manager Badge Id"
+msgid "Stage Manager Badge ID"
 msgstr "Matricule du responsable d'étape"
 
 #: horilla_theme/templates/report/recruitment_report.html:1399
@@ -41002,7 +41002,7 @@ msgid "Task Manager"
 msgstr "Responsable de tâche"
 
 #: horilla_theme/templates/report/recruitment_report.html:1400
-msgid "Task Manager Badge Id"
+msgid "Task Manager Badge ID"
 msgstr "Matricule du responsable de tâche"
 
 #: horilla_theme/templates/report/recruitment_report.html:1401
@@ -41760,7 +41760,7 @@ msgstr ""
 "depuis Horilla."
 
 #: horilla_theme/templates/settings/settings.html:26
-msgid "Prefix added to every auto-generated employee badge ID (e.g. PEP0001)."
+msgid "Prefix added to every auto-generated employee Badge ID (e.g. PEP0001)."
 msgstr ""
 "Préfixe ajouté à chaque matricule d'agent généré automatiquement (p. ex. "
 "PEP0001)."
@@ -44532,7 +44532,7 @@ msgid "Employee Badge ID is required."
 msgstr "Le matricule de l'agent est obligatoire."
 
 #: leave/views.py:2381 leave/views.py:2656
-msgid "This badge id does not exist."
+msgid "This Badge ID does not exist."
 msgstr "Ce matricule n'existe pas."
 
 #: leave/views.py:2383 leave/views.py:2658
@@ -62633,3 +62633,9 @@ msgstr "Numéro de téléphone"
 #: whatsapp/views.py:339
 msgid "Message templates and flows created successfully."
 msgstr "Modèles de messages et flux créés avec succès."
+
+#: horilla_theme/templates/employee/create_form/custom_fields.html
+#: horilla_theme/templates/tabs/personal_tab.html
+msgctxt "employee form section"
+msgid "Custom"
+msgstr "Personnalisé"

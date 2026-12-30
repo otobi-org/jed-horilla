@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import traceback
+from importlib import import_module
 from typing import Any
 from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse, urlunparse
 
@@ -13,6 +14,7 @@ import pandas as pd
 from auditlog.registry import auditlog
 from django import forms
 from django.contrib import messages
+from django.core import signing
 from django.core.cache import cache as CACHE
 from django.core.exceptions import FieldDoesNotExist
 from django.db import transaction
@@ -48,6 +50,7 @@ from horilla_views import models
 from horilla_views.cbv_methods import (  # update_initial_cache,
     SESSION_CACHE_TIMEOUT,
     WEEK,
+    apply_default_saved_filter,
     assign_related,
     dedupe_single_value_params,
     export_xlsx,
@@ -102,6 +105,78 @@ def register_dynamic_url(route: str, view, name: str = None) -> None:
         urlpatterns.append(path(route, view, name=name))
     else:
         urlpatterns.append(path(route, view))
+
+
+# Every list view class by dotted name, filled as the classes are defined, so any worker
+# can find the class that drew a page (see HorillaListView.route_token).
+LIST_VIEW_REGISTRY: dict = {}
+_LIST_ROUTE_SALT = "horilla_views.list-view-route"
+# Handler of each fixed route, by the prefix of its path.
+LIST_ROUTE_HANDLERS = {
+    "get-bulk-update": "serve_bulk_form",
+    "post-bulk-update": "handle_bulk_submission",
+    "get-import-sheet": "serve_import_sheet",
+    "post-import-sheet": "import_records",
+}
+
+
+class _RouteJSON:
+    """Compact JSON for the route token; values JSON cannot hold (UUIDs) become strings."""
+
+    @staticmethod
+    def dumps(obj):
+        return json.dumps(obj, separators=(",", ":"), default=str).encode()
+
+    @staticmethod
+    def loads(data):
+        return json.loads(data)
+
+
+def list_view_key(view_class) -> str:
+    """The dotted name a list view class is found by."""
+    return f"{view_class.__module__}.{view_class.__qualname__}"
+
+
+def find_list_view(key: str):
+    """The list view class named ``key``, loading its module first if this worker has not."""
+    view_class = LIST_VIEW_REGISTRY.get(key)
+    parts = key.split(".")
+    for end in range(len(parts) - 1, 0, -1):
+        if view_class is not None:
+            break
+        try:
+            import_module(".".join(parts[:end]))
+        except ImportError:
+            continue
+        view_class = LIST_VIEW_REGISTRY.get(key)
+    return view_class
+
+
+def list_view_route(request, handler: str, token: str):
+    """
+    Serve a list view's bulk update or import request on whichever worker receives it.
+
+    The token (signed when the page was drawn) names the view class and the state the
+    page was drawn with, so the view is rebuilt here instead of being looked up in
+    memory that only the drawing worker has.
+    """
+    if not request.user.is_authenticated:
+        return unauthenticated_response(request)
+    try:
+        state = signing.loads(token, salt=_LIST_ROUTE_SALT, serializer=_RouteJSON)
+        view_class = find_list_view(state["view"])
+    except (signing.BadSignature, KeyError, TypeError):
+        raise Http404
+    if view_class is None:
+        raise Http404
+    view = view_class()
+    view.request = request
+    view.args = ()
+    view.kwargs = state.get("kwargs") or {}
+    view.view_id = state["id"]
+    view.selected_instances_key_id = state["selected"]
+    view.post_bulk_path = f"post-bulk-update-{token}/"
+    return getattr(view, handler)(request)
 
 
 # Quick Date menu of list and card views. "This Week" and "Last Week" are
@@ -227,6 +302,30 @@ class HorillaListView(ListView):
     show_header: bool = True
     history_tracking: bool = True
 
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        # a class made inside a function has no name to find it by (and would pile up)
+        if "<locals>" not in cls.__qualname__:
+            LIST_VIEW_REGISTRY[list_view_key(cls)] = cls
+
+    def route_token(self):
+        """
+        Signed note of this page's view class and state, carried by its bulk update and
+        import links so any worker can serve them. None for a class that cannot be
+        found by name (one defined inside a function).
+        """
+        if LIST_VIEW_REGISTRY.get(list_view_key(type(self))) is not type(self):
+            return None
+        state = {
+            "view": list_view_key(type(self)),
+            "id": self.view_id,
+            "kwargs": dict(getattr(self, "kwargs", None) or {}),
+            "selected": self.selected_instances_key_id,
+        }
+        return signing.dumps(
+            state, salt=_LIST_ROUTE_SALT, serializer=_RouteJSON, compress=True
+        )
+
     @classmethod
     def as_view(cls, **initkwargs):
         def view(request, *args, **kwargs):
@@ -295,19 +394,9 @@ class HorillaListView(ListView):
                 elif cached_filter:
                     query_dict = cached_filter["query_dict"]
 
-                if not bool(query_dict):
-                    default_filter = models.SavedFilter.objects.filter(
-                        saved_filter_path_query(self.request),
-                        created_by=self.request.user,
-                        is_default=True,
-                    ).first()
-                    if default_filter:
-                        data = eval_validate(default_filter.filter)
-                        query_dict = QueryDict("", mutable=True)
-                        for key, value in data.items():
-                            query_dict[key] = value
-
-                        query_dict._mutable = False
+                query_dict = apply_default_saved_filter(
+                    self.request, query_dict, self.filter_class
+                )
                 self._saved_filters = query_dict
                 self.request.exclude_filter_form = True
                 if not filtered:
@@ -512,7 +601,9 @@ class HorillaListView(ListView):
                 if data_dict.get(key) == [str(hidden)]:
                     data_dict.pop(key)
 
-            data_dict, tag_labels, tag_extras = humanize_filter_tags(data_dict)
+            data_dict, tag_labels, tag_extras = humanize_filter_tags(
+                data_dict, self.filter_class
+            )
             context["filter_dict"] = data_dict
             context["filter_tag_labels"] = tag_labels
             context["filter_tag_extras"] = tag_extras
@@ -651,31 +742,38 @@ class HorillaListView(ListView):
         )
         context["export_path"] = self.export_path
 
+        # Fixed routes serve these on any worker (see list_view_route); a class that cannot
+        # be found by name still gets a route kept in this worker's memory.
+        token = self.route_token()
         if self.import_fields:
-            get_import_sheet_path = (
-                f"get-import-sheet-{self.view_id}-{self.request.session.session_key}/"
-            )
-            post_import_sheet_path = (
-                f"post-import-sheet-{self.view_id}-{self.request.session.session_key}/"
-            )
-            register_dynamic_url(get_import_sheet_path, self.serve_import_sheet)
-            register_dynamic_url(post_import_sheet_path, self.import_records)
-
-            session_key = self.request.session.session_key
+            if token:
+                get_import_sheet_path = f"get-import-sheet-{token}/"
+                post_import_sheet_path = f"post-import-sheet-{token}/"
+            else:
+                session_key = self.request.session.session_key
+                get_import_sheet_path = (
+                    f"get-import-sheet-{self.view_id}-{session_key}/"
+                )
+                post_import_sheet_path = (
+                    f"post-import-sheet-{self.view_id}-{session_key}/"
+                )
+                register_dynamic_url(get_import_sheet_path, self.serve_import_sheet)
+                register_dynamic_url(post_import_sheet_path, self.import_records)
 
             context["get_import_sheet_path"] = get_import_sheet_path
             context["post_import_sheet_path"] = post_import_sheet_path
         context["import_fields"] = self.import_fields
         if self.bulk_update_fields and self.bulk_update_accessibility():
-            get_bulk_path = (
-                f"get-bulk-update-{self.view_id}-{self.request.session.session_key}/"
-            )
-            post_bulk_path = (
-                f"post-bulk-update-{self.view_id}-{self.request.session.session_key}/"
-            )
+            if token:
+                get_bulk_path = f"get-bulk-update-{token}/"
+                post_bulk_path = f"post-bulk-update-{token}/"
+            else:
+                session_key = self.request.session.session_key
+                get_bulk_path = f"get-bulk-update-{self.view_id}-{session_key}/"
+                post_bulk_path = f"post-bulk-update-{self.view_id}-{session_key}/"
+                register_dynamic_url(get_bulk_path, self.serve_bulk_form)
+                register_dynamic_url(post_bulk_path, self.handle_bulk_submission)
             self.post_bulk_path = post_bulk_path
-            register_dynamic_url(get_bulk_path, self.serve_bulk_form)
-            register_dynamic_url(post_bulk_path, self.handle_bulk_submission)
             context["bulk_update_fields"] = self.bulk_update_fields
             context["bulk_path"] = get_bulk_path
         context["export_formats"] = self.export_formats
@@ -826,6 +924,7 @@ class HorillaListView(ListView):
         try:
             if not self.import_accessibility():
                 messages.info(request, _("You don't have permission"))
+                return HorillaFormView.HttpResponse()
             field_column_mapping = {
                 field: get_verbose_name_from_field_path(
                     self.model, field, self.import_related_model_column_mapping
@@ -1695,6 +1794,27 @@ class HorillaTabView(TemplateView):
             self.view_id = get_short_uuid(3, "htv")
         # update_initial_cache(request, CACHE, HorillaTabView)
 
+    def open_tab_index(self, open_tab):
+        """
+        The 1-based position of the tab ?open_tab= names: its number, or its
+        title. A title matches as shown or as written in the code (English),
+        ignoring case and spaces at either end, so a link can name the tab in
+        any language and keeps working when tabs are added or moved.
+        """
+        open_tab = open_tab.strip()
+        if open_tab.isdigit():
+            return int(open_tab)
+        wanted = open_tab.casefold()
+        if not wanted:
+            return None
+        for index, tab in enumerate(self.tabs, start=1):
+            title = tab.get("title", "")
+            with translation.override(None):
+                source = str(title)
+            if wanted in (str(title).strip().casefold(), source.strip().casefold()):
+                return index
+        return None
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         if self.request.user:
@@ -1704,11 +1824,11 @@ class HorillaTabView(TemplateView):
             if active_tab:
                 context["active_target"] = active_tab.tab_target
 
-        # ?open_tab=<1-based index> forces a tab open on first load, overriding the last-active tab.
+        # ?open_tab= forces a tab open on first load, overriding the last-active tab.
         # No tag name in the selector: the tab is a <li> in horilla_tabs.html but a <button> in the theme override.
-        open_tab = self.request.GET.get("open_tab")
-        if open_tab and open_tab.isdigit():
-            context["active_target"] = f'[data-target="#{self.view_id}{open_tab}"]'
+        index = self.open_tab_index(self.request.GET.get("open_tab", ""))
+        if index:
+            context["active_target"] = f'[data-target="#{self.view_id}{index}"]'
 
         # Must be a QueryDict, not a plain dict, or multi-valued params (e.g. nested_fields) collapse to their last value.
         extra_params = self.request.GET.copy()
@@ -1837,23 +1957,14 @@ class HorillaCardView(ListView):
                         "query_dict"
                     ]
 
+                query_dict = apply_default_saved_filter(
+                    self.request, query_dict, self.filter_class
+                )
                 self._saved_filters = query_dict
                 self.request.exclude_filter_form = True
                 self.queryset = self.filter_class(
                     query_dict, queryset=self.queryset, request=self.request
                 ).qs
-                default_filter = models.SavedFilter.objects.filter(
-                    saved_filter_path_query(self.request),
-                    created_by=self.request.user,
-                    is_default=True,
-                ).first()
-                if not bool(query_dict) and default_filter:
-                    data = eval_validate(default_filter.filter)
-                    query_dict = QueryDict("", mutable=True)
-                    for key, value in data.items():
-                        query_dict[key] = value
-
-                    query_dict._mutable = False
 
         return self.queryset
 
@@ -1903,7 +2014,9 @@ class HorillaCardView(ListView):
                 if data_dict.get(key) == [str(hidden)]:
                     data_dict.pop(key)
 
-            data_dict, tag_labels, tag_extras = humanize_filter_tags(data_dict)
+            data_dict, tag_labels, tag_extras = humanize_filter_tags(
+                data_dict, self.filter_class
+            )
             context["filter_dict"] = data_dict
             context["filter_tag_labels"] = tag_labels
             context["filter_tag_extras"] = tag_extras
@@ -2576,7 +2689,9 @@ class HorillaNavView(TemplateView):
             context["custom_filter_rows"] = getattr(filterset, "custom_filter_rows", [])
             context["applied_filter_count"] = self._get_applied_filter_count(filterset)
 
-        active_view = models.ActiveView.objects.filter(path=self.request.path).first()
+        active_view = models.ActiveView.objects.filter(
+            path=self.request.path, created_by=self.request.user
+        ).first()
         # An explicit ?view= outranks the persisted one for this render, so the toggle and rendered content agree; persisting happens elsewhere.
         requested_view = self.request.GET.get("view")
         if requested_view and (not active_view or active_view.type != requested_view):

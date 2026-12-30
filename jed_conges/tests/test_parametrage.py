@@ -14,6 +14,7 @@ from leave.models import LeaveType
 
 NOMS = {
     "CA": "Congé annuel",
+    "REL": "Reliquat antérieur à 2027",
     "PF": "Permission familiale",
     "MAT": "Congé de maternité",
     "MAL": "Absence pour maladie",
@@ -39,9 +40,9 @@ class ParametrageTests(TestCase):
     def setUpTestData(cls):
         cls.societe = Company.objects.create(company="Société Test", hq=True)
 
-    def test_les_dix_types_de_la_section_3_sont_crees(self):
+    def test_les_onze_types_de_la_section_3_sont_crees(self):
         parametrer()
-        self.assertEqual(tout(LeaveType).count(), 10)
+        self.assertEqual(tout(LeaveType).count(), 11)
         self.assertEqual({r.code: r.type_conge.name for r in RegleTypeConge.objects.all()}, NOMS)
         for conge in tout(LeaveType):
             self.assertLessEqual(len(conge.name), 30)
@@ -56,7 +57,7 @@ class ParametrageTests(TestCase):
         self.assertTrue(annuel.limit_leave)
         self.assertEqual(annuel.total_days, 2)  # 24 jours ouvrables par an (D1)
         self.assertTrue(annuel.reset)
-        self.assertEqual((annuel.reset_based, annuel.reset_day), ("monthly", "1"))
+        self.assertEqual((annuel.reset_based, annuel.reset_day), ("monthly", "last day"))  # crédit en fin de mois
         self.assertEqual(annuel.carryforward_type, "carryforward")
         self.assertEqual(annuel.carryforward_max, 72)
         self.assertEqual((annuel.exclude_holiday, annuel.exclude_company_leave), ("yes", "yes"))
@@ -86,9 +87,48 @@ class ParametrageTests(TestCase):
         self.assertNotIn("non écrasé", rapport)
         self.assertEqual(type_conge("PF").count, 15)
         self.assertEqual(type_conge("MAT").count, 98)
-        self.assertIn("Types de congé mis à jour : 4", rapport)
+        self.assertIn("Types de congé mis à jour : 5", rapport)  # CA, REL, PF, MAT, REC
         self.assertEqual(type_conge("CSS").count, 1)  # sans plafond : laissé tel quel
-        self.assertIn("Types de congé inchangés : 10", parametrer())
+        self.assertIn("Types de congé inchangés : 11", parametrer())
+
+    def test_les_types_en_service_depuis_decembre_2026_sont_mis_a_jour_sans_forcer(self):
+        # État de la base en service : dix types, congé annuel crédité le 1er du mois et réservé aux
+        # agents dont la date d'entrée est connue, empreinte prise sur les champs de la règle d'alors.
+        from jed_conges.management.commands.jed_conges_parametrage import CHAMPS_REGLE_2026_12
+
+        parametrer()
+        reliquat = type_conge("REL")
+        ElementParametre.objects.filter(code="T-REL").delete()
+        RegleTypeConge.objects.filter(code="REL").delete()
+        reliquat.delete()
+        for lu in parametres.lire_types():
+            if lu.code == "REL":
+                continue
+            conge = type_conge(lu.code)
+            if lu.code == "CA":
+                conge.reset_day = "1"
+                conge.save()
+                RegleTypeConge.objects.filter(code="CA").update(date_entree=True)
+            regle = RegleTypeConge.objects.get(type_conge=conge)
+            ElementParametre.objects.filter(genre=ElementParametre.TYPE, objet_id=conge.pk).update(
+                empreinte=_empreinte(conge, regle, valeurs_du_type(lu, parametres.OUVRABLES), CHAMPS_REGLE_2026_12)
+            )
+        rapport = parametrer()
+        self.assertNotIn("non écrasé", rapport)
+        self.assertIn("Types de congé créés : 1", rapport)
+        self.assertIn("Types de congé mis à jour : 1", rapport)
+        self.assertEqual(type_conge("CA").reset_day, "last day")
+        self.assertFalse(RegleTypeConge.objects.get(code="CA").date_entree)
+        self.assertIn("Types de congé inchangés : 11", parametrer())
+
+    def test_un_type_modifie_dans_horilla_reste_protege(self):
+        parametrer()
+        conge = type_conge("PF")
+        conge.total_days = 20
+        conge.save()
+        rapport = parametrer()
+        self.assertIn("Type de congé modifié dans Horilla, non écrasé : T-PF", rapport)
+        self.assertEqual(type_conge("PF").total_days, 20)
 
     def test_la_permission_familiale_est_plafonnee_a_quinze_jours_par_an(self):
         parametrer()
@@ -150,7 +190,7 @@ class ParametrageTests(TestCase):
         parametrer()
         self.assertEqual(repos(), [(None, "6")])
         self.assertEqual(type_conge("CA").total_days, 2)
-        self.assertEqual(tout(LeaveType).count(), 10)
+        self.assertEqual(tout(LeaveType).count(), 11)
 
     @override_settings(JED_CONGES_UNITE="calendaires")
     def test_une_unite_inconnue_est_refusee(self):
@@ -160,12 +200,12 @@ class ParametrageTests(TestCase):
     def test_un_second_passage_ne_cree_aucun_doublon(self):
         parametrer()
         rapport = parametrer()
-        self.assertEqual(tout(LeaveType).count(), 10)
-        self.assertEqual(RegleTypeConge.objects.count(), 10)
+        self.assertEqual(tout(LeaveType).count(), 11)
+        self.assertEqual(RegleTypeConge.objects.count(), 11)
         self.assertEqual(tout(CompanyLeaves).count(), 1)
         self.assertEqual(MajorationAnciennete.objects.count(), 4)
         self.assertIn("Types de congé créés : 0", rapport)
-        self.assertIn("Types de congé inchangés : 10", rapport)
+        self.assertIn("Types de congé inchangés : 11", rapport)
 
     def test_l_essai_a_blanc_n_ecrit_rien(self):
         rapport = parametrer("--dry-run")
@@ -174,7 +214,7 @@ class ParametrageTests(TestCase):
         self.assertEqual(MajorationAnciennete.objects.count(), 0)
         self.assertEqual(ElementParametre.objects.count(), 0)
         self.assertIn("Essai à blanc", rapport)
-        self.assertIn("Types de congé créés : 10", rapport)
+        self.assertIn("Types de congé créés : 11", rapport)
 
     def test_le_rapport_liste_les_sept_decisions_et_leur_reglage(self):
         rapport = parametrer("--dry-run")

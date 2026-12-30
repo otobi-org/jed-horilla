@@ -45,7 +45,13 @@ CHAMPS_REGLE = (
     "majorations",
     "sexe",
     "stagiaires",
+    "saisie_rh",
+    "consomme_avant",
 )
+# Champs de la règle à la mise en service du 3 décembre 2026 : une trace écrite
+# alors porte une empreinte prise sur eux seuls, et reste reconnue.
+CHAMPS_REGLE_2026_12 = CHAMPS_REGLE[:12]
+JOUR_DU_CREDIT = {parametres.DEBUT_MOIS: "1", parametres.FIN_MOIS: "last day"}
 REPOS = {parametres.OUVRABLES: ("6",), parametres.OUVRES: ("5", "6")}  # lundi = 0, dimanche = 6
 JOURS = {"5": "samedi", "6": "dimanche"}
 
@@ -76,7 +82,9 @@ def valeurs_du_type(lu, unite):
     if droit is None:  # sans solde fixé : comme l'écran de Horilla pour un type non limité
         valeurs.update(total_days=LEAVE_MAX_LIMIT, reset=True, reset_based="yearly", reset_month="1", reset_day="1")
     elif lu.periode == "mois":
-        valeurs.update(total_days=droit / 12, reset=True, reset_based="monthly", reset_day="1")
+        valeurs.update(
+            total_days=droit / 12, reset=True, reset_based="monthly", reset_day=JOUR_DU_CREDIT[lu.acquisition]
+        )
         if lu.report_annees is not None:
             valeurs.update(carryforward_type="carryforward", carryforward_max=lu.report_annees * droit)
     elif lu.periode == "an":
@@ -92,11 +100,18 @@ def valeurs_de_la_regle(lu):
     return {champ: getattr(lu, champ) for champ in CHAMPS_REGLE}
 
 
-def _empreinte(conge, regle, champs_type):
+def _empreinte(conge, regle, champs_type, champs_regle=CHAMPS_REGLE):
     return empreinte(
         *(getattr(conge, champ) for champ in champs_type),
-        *(getattr(regle, champ, None) for champ in CHAMPS_REGLE),
+        *(getattr(regle, champ, None) for champ in champs_regle),
     )
+
+
+def _empreintes_admises(conge, regle, champs_type):
+    return {
+        _empreinte(conge, regle, champs_type),
+        _empreinte(conge, regle, champs_type, CHAMPS_REGLE_2026_12),
+    }
 
 
 class Command(BaseCommand):
@@ -172,7 +187,7 @@ class Command(BaseCommand):
                     f"Type de congé supprimé dans Horilla, non recréé : {code} (--forcer {code} pour recréer)"
                 )
                 return
-        elif _empreinte(conge, regle, valeurs) != trace.empreinte:
+        elif trace.empreinte not in _empreintes_admises(conge, regle, valeurs):
             if not force:
                 self.compteurs["proteges"] += 1
                 self.messages.append(
@@ -199,6 +214,11 @@ class Command(BaseCommand):
                 if soldes and conge.total_days != valeurs["total_days"]:
                     self.messages.append(
                         f"{code} : le droit change, les {soldes} soldes déjà attribués ne sont pas recalculés."
+                    )
+                if soldes and conge.reset_day != valeurs["reset_day"]:
+                    self.messages.append(
+                        f"{code} : le jour du crédit change ; les {soldes} soldes déjà attribués gardent leur "
+                        "solde et leur prochaine date de crédit, à reprendre à la main."
                     )
             for champ, valeur in valeurs.items():
                 setattr(conge, champ, valeur)
