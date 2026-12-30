@@ -374,3 +374,29 @@ msgstr "Suivante"
 #, python-format
 msgid "Page %(numero)s of %(total)s"
 msgstr "Page %(numero)s sur %(total)s"
+
+# Alerte de Horilla 2.5.0 à l'approbation d'un congé que le solde ne couvre pas
+# (leave/views.py, _leave_shortage), sans traduction dans le cœur.
+msgid "No Available Leave"
+msgstr "Solde de congé insuffisant"
+
+msgid "The Balance Does Not Cover This Leave."
+msgstr "Le solde ne couvre pas ce congé."
+
+msgid "Reset The Balance Now And Approve This Leave?"
+msgstr "Remettre le solde à zéro maintenant et approuver ce congé ?"
+
+msgid "Reset Now & Approve"
+msgstr "Remettre à zéro et approuver"
+
+msgid "Ends On"
+msgstr "Se termine le"
+
+msgid "Balance Now"
+msgstr "Solde actuel"
+
+msgid "Balance On End Date"
+msgstr "Solde à la date de fin"
+
+msgid "Short By"
+msgstr "Jours manquants"

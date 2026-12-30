@@ -9,6 +9,7 @@ en fin de mois, cette date reste la fin du mois en cours et la tâche planifiée
 verse le même mois une seconde fois.
 """
 
+import json
 from datetime import date, timedelta
 from unittest import mock
 
@@ -66,6 +67,7 @@ class RemiseAnticipeeTests(TestCase):
         solde = attribuer(self.monde.agent, "PF", jours=1)
         AvailableLeave.objects.filter(pk=solde.pk).update(reset_date=LOIN)
         solde.refresh_from_db()
+        self.assertTrue(correctif_coeur._remise_anticipee_d_origine(solde, 5))  # témoin : Horilla le proposerait
         resultat = forecast.check(solde, AUJOURD_HUI + timedelta(days=2), 5)
         self.assertEqual(resultat.kind, forecast.SHORT)
         self.assertFalse(resultat.can_reset_now)
@@ -128,6 +130,8 @@ class RemiseAnticipeeTests(TestCase):
         demande = self.demande_de_deux_jours()
         reponse = self.approuver_avec_remise(demande)
         self.assertLess(reponse.status_code, 500)
+        alerte = json.loads(reponse["HX-Trigger"])["leaveBalanceShort"]
+        self.assertFalse(alerte["can_reset"])  # ce que voient les RH : l'alerte, sans bouton de remise
         solde.refresh_from_db()
         demande.refresh_from_db()
         self.assertEqual((solde.available_days, solde.carryforward_days, solde.reset_date), (1, 0, LOIN))

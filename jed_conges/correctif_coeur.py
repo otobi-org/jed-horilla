@@ -1,5 +1,6 @@
 """
-Correctifs de deux défauts du cœur de Horilla 2.4.0, appliqués à l'exécution,
+Correctifs de trois défauts du cœur de Horilla (deux depuis la 2.4.0, un propre
+à la 2.5.0), appliqués à l'exécution,
 sans modifier un fichier du cœur. Approuvés par le chef de projet (CLAUDE.md,
 règles 1 et 6) : docs/decisions/2026-12-03-ordre-des-niveaux-de-validation.md
 et docs/decisions/2026-12-04-refus-de-conge-par-l-api.md. À retirer quand le
