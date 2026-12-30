@@ -1,5 +1,7 @@
 import hashlib
 
+from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
@@ -74,6 +76,17 @@ class RegleTypeConge(models.Model):
     majorations = models.BooleanField(default=False, verbose_name=_("Receives seniority bonus days"))
     sexe = models.CharField(max_length=1, blank=True, verbose_name=_("Reserved to (F: women)"))
     stagiaires = models.BooleanField(default=False, verbose_name=_("Open to interns"))
+    saisie_rh = models.BooleanField(
+        default=False,
+        verbose_name=_("Balance entered by HR only"),
+        help_text=_("The balance is only set from the JED carry-over screen, with a supporting document."),
+    )
+    consomme_avant = models.CharField(
+        max_length=10,
+        blank=True,
+        verbose_name=_("To be used before (leave type code)"),
+        help_text=_("That leave type cannot be requested while days of this one remain."),
+    )
 
     class Meta:
         verbose_name = _("JED leave type rule")
@@ -134,6 +147,57 @@ class MajorationAppliquee(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["employe", "annee", "nature"], name="jed_conges_majoration_unique"),
         ]
+
+
+class SaisieReliquat(models.Model):
+    """
+    Historique des saisies de reliquat par les RH (section 8 du document de
+    référence) : qui, quand, valeur avant et après, pièce validée par l'agent.
+    Une ligne ne se modifie ni ne se supprime : une correction est une nouvelle saisie.
+    """
+
+    employe = models.ForeignKey(
+        "employee.Employee", on_delete=models.PROTECT, related_name="saisies_reliquat", verbose_name=_("Employee")
+    )
+    type_conge = models.ForeignKey("leave.LeaveType", on_delete=models.PROTECT, verbose_name=_("Leave type"))
+    avant = models.FloatField(verbose_name=_("Balance before"))
+    apres = models.FloatField(verbose_name=_("Balance after"))
+    piece = models.FileField(upload_to="jed_conges/reliquats/", verbose_name=_("Document validated by the employee"))
+    auteur = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", verbose_name=_("Entered by")
+    )
+    saisi_le = models.DateTimeField(auto_now_add=True, verbose_name=_("Entered on"))
+
+    class Meta:
+        verbose_name = _("Carry-over entry")
+        verbose_name_plural = _("Carry-over entries")
+        ordering = ["-saisi_le", "-pk"]
+
+    def __str__(self):
+        return f"{self.employe_id} : {self.avant:g} → {self.apres:g}"
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValidationError(_("A carry-over entry cannot be changed: enter a new one."))
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError(_("A carry-over entry cannot be deleted."))
+
+
+class SoldeDeCongeJED(HorillaModel):
+    """
+    Contrôle de JED sur un solde de congé de Horilla (« _inherit », sans champ
+    ni table) : le solde d'un type « saisi par les RH » ne se modifie pas par
+    les écrans de Horilla, seulement par la saisie des reliquats de JED.
+    """
+
+    _inherit = "leave.AvailableLeave"
+
+    def clean(self):
+        from jed_conges.reliquats import controler_solde
+
+        controler_solde(self)
 
 
 class DemandeDeCongeJED(HorillaModel):
