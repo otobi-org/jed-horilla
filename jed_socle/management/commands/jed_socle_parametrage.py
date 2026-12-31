@@ -37,16 +37,18 @@ class Simulation(Exception):
 def lire(chemin, colonnes):
     if not chemin.exists():
         raise CommandError(f"{chemin.name} : fichier absent")
-    lignes = [ligne for ligne in chemin.read_text(encoding="utf-8").splitlines()
-              if ligne.strip() and not ligne.startswith("#")]
-    if not lignes:
+    # Numéros de ligne du fichier, commentaires compris, pour des messages justes.
+    numerotees = [(numero, ligne) for numero, ligne in enumerate(chemin.read_text(encoding="utf-8").splitlines(), start=1)
+                  if ligne.strip() and not ligne.startswith("#")]
+    if not numerotees:
         raise CommandError(f"{chemin.name} : aucune ligne d'en-tête")
-    lecteur = csv.DictReader(lignes, delimiter=";")
+    numeros = [numero for numero, _ligne in numerotees[1:]]
+    lecteur = csv.DictReader([ligne for _numero, ligne in numerotees], delimiter=";")
     manquantes = [c for c in colonnes if c not in (lecteur.fieldnames or [])]
     if manquantes:
         raise CommandError(f"{chemin.name} : colonne(s) absente(s) : {', '.join(manquantes)}")
     resultat = []
-    for numero, ligne in enumerate(lecteur, start=2):
+    for numero, ligne in zip(numeros, lecteur):
         if None in ligne:
             raise CommandError(f"{chemin.name}, ligne {numero} : plus de colonnes que l'en-tête "
                                "(point-virgule dans un texte ?)")
@@ -149,7 +151,21 @@ class Command(BaseCommand):
                          {"libelle": lu.texte(ligne, "libelle")}))
 
         lots.extend(self.preparer_classification())
+        self.refuser_les_doublons(lots)
         return lots
+
+    @staticmethod
+    def refuser_les_doublons(lots):
+        """Deux lignes de même clé dans les fichiers : erreur, jamais un « écart » avec la base."""
+        vues = set()
+        for table, _modele, cle, valeurs in lots:
+            if table in ("Conventions", "Catégories"):
+                continue  # regroupées et contrôlées par preparer_classification
+            repere = (table, tuple(sorted((k, str(v)) for k, v in cle.items())))
+            if repere in vues:
+                lisible = " / ".join(str(v[1] if isinstance(v, tuple) else v) for v in cle.values())
+                raise CommandError(f"{table} : la clé {lisible} figure deux fois dans les fichiers")
+            vues.add(repere)
 
     def preparer_classification(self):
         nom = "socle-classification.csv"

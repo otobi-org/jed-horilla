@@ -10,6 +10,9 @@ from django.test import SimpleTestCase
 
 from jed_socle.regles import (
     CELIBATAIRE,
+    CONJOINT_HORS_MARIAGE,
+    ENFANTS_NEGATIFS,
+    SANS_JUSTIFICATIF,
     DIVORCE,
     MARIE,
     VEUF,
@@ -67,11 +70,11 @@ class CasDeLaFicheTests(SimpleTestCase):
 
     def test_cas_9_signale_le_conjoint_sans_revenu_hors_mariage(self):
         s = Situation(CELIBATAIRE, conjoint_sans_revenu=True, enfants_a_charge=0)
-        self.assertIn("conjoint sans revenu hors mariage", anomalies_situation(s, bareme()))
+        self.assertIn(CONJOINT_HORS_MARIAGE, anomalies_situation(s, bareme()))
 
     def test_parts_au_dessus_de_un_sans_justificatif(self):
         s = Situation(MARIE, False, 2, justificatifs_recus=False)
-        self.assertIn("parts au-dessus de 1 sans justificatif", anomalies_situation(s, bareme()))
+        self.assertIn(SANS_JUSTIFICATIF, anomalies_situation(s, bareme()))
         s = Situation(MARIE, False, 2, justificatifs_recus=True)
         self.assertEqual(anomalies_situation(s, bareme()), [])
 
@@ -80,7 +83,7 @@ class CasDeLaFicheTests(SimpleTestCase):
 
     def test_enfants_negatifs(self):
         s = Situation(CELIBATAIRE, enfants_a_charge=-1)
-        self.assertIn("nombre d'enfants à charge négatif", anomalies_situation(s, bareme()))
+        self.assertIn(ENFANTS_NEGATIFS, anomalies_situation(s, bareme()))
         with self.assertRaises(ValueError):
             parts_fiscales(s, bareme())
 

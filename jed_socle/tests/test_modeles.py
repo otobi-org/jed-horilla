@@ -144,11 +144,41 @@ class PartsEnBaseTests(Preparation):
         bareme(date(2026, 1, 1))
         dossier = DossierSocle.objects.create(employe=self.alpha, situation=regles.MARIE, enfants_a_charge=1)
         self.assertEqual(parts_de(dossier, date(2026, 6, 1)).anomalies,
-                         ["parts au-dessus de 1 sans justificatif"])
+                         [regles.SANS_JUSTIFICATIF])
 
     def test_date_de_justificatif_sans_reception_refusee(self):
         with self.assertRaises(ValidationError):
             DossierSocle.objects.create(employe=self.alpha, justificatifs_le=date(2026, 6, 1))
+
+
+class TablesDateesTests(Preparation):
+    def test_ligne_non_confirmee_se_corrige_avec_historique(self):
+        b = bareme(date(2026, 1, 1))
+        b.maximum = D("4")
+        b.save()
+        self.assertEqual(b.history_set.count(), 2)
+
+    def test_ligne_confirmee_figee(self):
+        b = bareme(date(2026, 1, 1), confirme=True)
+        b.maximum = D("4")
+        with self.assertRaises(ValidationError):
+            b.save()
+        b.refresh_from_db()
+        b.en_vigueur_le = date(2025, 1, 1)
+        with self.assertRaises(ValidationError):
+            b.save()
+        b.refresh_from_db()
+        with self.assertRaises(ValidationError):
+            b.delete()
+        self.assertEqual(BaremeParts.objects.get().maximum, D("5"))
+
+    def test_source_d_une_ligne_confirmee_reste_corrigeable(self):
+        lim = limites()
+        lim.confirme = True
+        lim.save()
+        lim.source = "Texte du Journal officiel"
+        lim.save()
+        self.assertEqual(LimitesContrat.objects.get().source, "Texte du Journal officiel")
 
 
 class ContratsTests(Preparation):
@@ -177,6 +207,43 @@ class ContratsTests(Preparation):
         with self.assertRaises(ValidationError):
             ContratSocle.objects.create(contrat=c, type_contrat=self.cdi, fin_essai=date(2025, 12, 1))
 
+    def test_contrat_precedent_posterieur_refuse(self):
+        c1 = self.contrat(self.alpha, date(2026, 1, 1), date(2027, 6, 30), nom="C1")
+        c2 = self.contrat(self.alpha, date(2025, 1, 1), date(2025, 12, 31), statut="expired", nom="C2")
+        with self.assertRaises(ValidationError) as erreur:
+            ContratSocle.objects.create(contrat=c2, type_contrat=self.cdd, contrat_precedent=c1)
+        self.assertIn("contrat_precedent", erreur.exception.message_dict)
+
+    def test_fin_d_essai_apres_la_fin_du_contrat_refusee(self):
+        c = self.contrat(self.alpha, date(2026, 1, 1), date(2027, 6, 30))
+        with self.assertRaises(ValidationError) as erreur:
+            ContratSocle.objects.create(contrat=c, type_contrat=self.cdd, fin_essai=date(2027, 7, 1))
+        self.assertIn("fin_essai", erreur.exception.message_dict)
+
+    def test_chaine_en_boucle_en_base_ne_fait_pas_planter(self):
+        limites()
+        c1 = self.contrat(self.alpha, date(2025, 1, 1), date(2025, 12, 31), statut="expired", nom="C1")
+        c2 = self.contrat(self.alpha, date(2026, 1, 1), date(2027, 6, 30), nom="C2")
+        ContratSocle.objects.create(contrat=c1, type_contrat=self.cdd)
+        s2 = ContratSocle.objects.create(contrat=c2, type_contrat=self.cdd, contrat_precedent=c1)
+        ContratSocle.objects.filter(contrat=c1).update(contrat_precedent=c2)  # boucle forcée en base
+        self.assertIsNone(ContratSocle.objects.get(pk=s2.pk).rang_renouvellement)
+        alertes_du_jour(date(2027, 1, 15))
+
+    def test_suppression_de_l_agent_malgre_une_chaine(self):
+        c1 = self.contrat(self.alpha, date(2025, 1, 1), date(2025, 12, 31), statut="expired", nom="C1")
+        c2 = self.contrat(self.alpha, date(2026, 1, 1), date(2027, 6, 30), nom="C2")
+        ContratSocle.objects.create(contrat=c1, type_contrat=self.cdd)
+        ContratSocle.objects.create(contrat=c2, type_contrat=self.cdd, contrat_precedent=c1)
+        c1.delete()
+        self.assertIsNone(ContratSocle.objects.get(contrat=c2).contrat_precedent)
+
+    def test_brouillon_ignore(self):
+        limites()
+        c = self.contrat(self.alpha, date(2026, 3, 1), date(2027, 2, 10), statut="draft")
+        ContratSocle.objects.create(contrat=c, type_contrat=self.cdd)
+        self.assertEqual(alertes_du_jour(date(2027, 1, 15)).alertes, [])
+
     def test_alertes_du_jour_depuis_la_base(self):
         limites()
         c = self.contrat(self.alpha, date(2026, 3, 1), date(2027, 2, 10))
@@ -193,3 +260,27 @@ class ContratsTests(Preparation):
         self.alpha.is_active = False
         self.alpha.save()
         self.assertEqual(alertes_du_jour(date(2027, 1, 15)).alertes, [])
+
+
+class CommandeAlertesTests(Preparation):
+    def test_totaux_et_matricules(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        limites()
+        c = self.contrat(self.alpha, date(2026, 3, 1), date(2027, 2, 10))
+        ContratSocle.objects.create(contrat=c, type_contrat=self.cdd)
+        sortie = StringIO()
+        call_command("jed_socle_alertes", "--date", "2027-01-15", stdout=sortie)
+        texte = sortie.getvalue()
+        self.assertIn("Alertes du 2027-01-15 : 1", texte)
+        self.assertIn("T-001 echeance_cdd 2027-02-10", texte)
+        self.assertNotIn("Alpha", texte)
+
+    def test_sans_limites_erreur(self):
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+
+        with self.assertRaises(CommandError):
+            call_command("jed_socle_alertes", "--date", "2027-01-15")

@@ -22,7 +22,7 @@
                 <tr><td style="padding:.25rem .5rem">{% trans "Tax shares" %}</td><td>
                     {% if parts %}<strong>{{ parts.fiscales|floatformat:"-2" }}</strong> — {% trans "TRIMF shares" %} <strong>{{ parts.trimf|floatformat:"-2" }}</strong>
                         <small style="color:#666">({% trans "scale in force from" %} {{ parts.bareme.en_vigueur_le|date:"d/m/Y" }}{% if not parts.bareme.confirme %}, <span style="color:#b26a00">{% trans "scale not confirmed" %}</span>{% endif %})</small>
-                        {% for anomalie in parts.anomalies %}<div style="color:#b00020">{{ anomalie }}</div>{% endfor %}
+                        {% for anomalie in anomalies %}<div style="color:#b00020">{{ anomalie }}</div>{% endfor %}
                     {% else %}<span style="color:#b00020">{{ erreur_bareme }}</span>{% endif %}
                 </td></tr>
                 <tr><th colspan="2" style="text-align:left;padding:.5rem">{% trans "Classification" %}</th></tr>
@@ -51,7 +51,7 @@
                     <td>{{ ligne.contrat.contract_start_date|date:"d/m/Y" }} → {{ ligne.contrat.contract_end_date|date:"d/m/Y"|default:"—" }}</td>
                     <td>{{ ligne.complement.type_contrat|default:"—" }}</td>
                     <td>{{ ligne.complement.fin_essai|date:"d/m/Y"|default:"—" }}</td>
-                    <td>{% if ligne.complement %}{{ ligne.rang }}{% else %}—{% endif %}</td>
+                    <td>{% if ligne.complement %}{{ ligne.rang|default_if_none:"?" }}{% else %}—{% endif %}</td>
                     <td>{% if peut_modifier_contrat %}<a class="oh-btn oh-btn--light" href="{% url 'jed-socle-contrat' ligne.contrat.pk %}">{% if ligne.complement %}{% trans "Edit" %}{% else %}{% trans "Complete" %}{% endif %}</a>{% endif %}</td>
                 </tr>
             {% endfor %}
@@ -66,7 +66,7 @@
         <table class="oh-table" style="width:100%">
             <tbody>
             {% for ligne in historique %}
-                <tr><td style="padding:.25rem .5rem;white-space:nowrap">{{ ligne.date|date:"d/m/Y H:i" }}</td><td>{{ ligne.par|default:"—" }}</td><td>{{ ligne.champs|join:", " }}</td></tr>
+                <tr><td style="padding:.25rem .5rem;white-space:nowrap">{{ ligne.date|date:"d/m/Y H:i" }}</td><td>{{ ligne.par|default:"—" }}</td><td>{{ ligne.quoi }}</td><td>{{ ligne.champs|join:", " }}</td></tr>
             {% endfor %}
             </tbody>
         </table>

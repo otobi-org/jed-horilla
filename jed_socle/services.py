@@ -50,8 +50,10 @@ class AlertesDuJour:
 
 def alertes_du_jour(jour=None):
     """
-    Alertes sur les contrats qui ont un complément jed_socle. Les contrats
-    sans type sont comptés à part : on ne sait pas s'ils sont à durée limitée.
+    Alertes sur les contrats qui ont un complément jed_socle, brouillons
+    exclus. Les contrats sans type sont comptés à part : on ne sait pas s'ils
+    sont à durée limitée. Une chaîne de renouvellements qui boucle en base
+    compte pour un rang 0 (impossible à créer par les formulaires).
     """
     from payroll.models.models import Contract
 
@@ -59,7 +61,8 @@ def alertes_du_jour(jour=None):
     limites = limites_du(jour)
     complements = (ContratSocle.objects.select_related("contrat__employee_id", "type_contrat",
                                                       "contrat_precedent")
-                   .filter(contrat__employee_id__is_active=True))
+                   .filter(contrat__employee_id__is_active=True)
+                   .exclude(contrat__contract_status="draft"))
     lus = [
         regles.ContratLu(
             ident=c.contrat_id,
@@ -69,7 +72,7 @@ def alertes_du_jour(jour=None):
             duree_limitee=c.type_contrat.duree_limitee,
             actif=c.contrat.contract_status == "active",
             fin_essai=c.fin_essai,
-            rang_renouvellement=c.rang_renouvellement,
+            rang_renouvellement=c.rang_renouvellement or 0,
         )
         for c in complements
     ]

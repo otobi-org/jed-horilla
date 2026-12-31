@@ -120,3 +120,52 @@ class ParametrageTests(TestCase):
         with self.assertRaises(CommandError) as erreur:
             self.lancer()
         self.assertIn("plus de colonnes", str(erreur.exception))
+
+    def test_doublon_dans_un_fichier_refuse(self):
+        self.ecrire("socle-types-piece.csv", "code;libelle\nCNI;Carte\nCNI;Autre libellé\n")
+        with self.assertRaises(CommandError) as erreur:
+            self.lancer()
+        self.assertIn("deux fois", str(erreur.exception))
+        self.assertEqual(TypePiece.objects.count(), 0)
+
+    def test_meme_date_d_effet_deux_fois_refusee(self):
+        texte = (SOURCE / "parts-fiscales.csv").read_text(encoding="utf-8").rstrip("\n")
+        derniere = texte.splitlines()[-1]
+        self.ecrire("parts-fiscales.csv", texte + "\n" + derniere.replace(";5;", ";4;") + "\n")
+        with self.assertRaises(CommandError) as erreur:
+            self.lancer()
+        self.assertIn("deux fois", str(erreur.exception))
+
+    def test_echelon_en_double_refuse(self):
+        self.ecrire("socle-classification.csv",
+                    "convention;convention_libelle;categorie;categorie_libelle;cadre;ordre_categorie;echelon;echelon_libelle;ordre_echelon\n"
+                    "CT;Convention test;1;Première;non;1;A;Échelon A;1\n"
+                    "CT;Convention test;1;Première;non;1;A;Échelon A bis;2\n")
+        with self.assertRaises(CommandError):
+            self.lancer()
+
+    def test_numero_de_ligne_du_fichier(self):
+        texte = (SOURCE / "limites-contrats.csv").read_text(encoding="utf-8")
+        self.ecrire("limites-contrats.csv", texte.replace(";24;48;", ";vingt;48;"))
+        numero = next(i for i, ligne in enumerate(texte.splitlines(), start=1) if ligne.startswith("2026-"))
+        with self.assertRaises(CommandError) as erreur:
+            self.lancer()
+        self.assertIn(f"ligne {numero} ", str(erreur.exception))
+
+    def test_erreur_en_base_en_cours_d_ecriture_annule_tout(self):
+        from unittest import mock
+
+        from django.db import IntegrityError
+
+        reel = TypePiece.objects.create
+
+        def en_panne(**champs):
+            if champs.get("code") == "PASSEPORT":
+                raise IntegrityError("panne simulée")
+            return reel(**champs)
+
+        with mock.patch.object(TypePiece.objects, "create", side_effect=en_panne):
+            with self.assertRaises(IntegrityError):
+                self.lancer()
+        self.assertEqual(BaremeParts.objects.count(), 0)
+        self.assertEqual(TypePiece.objects.count(), 0)

@@ -24,6 +24,12 @@ CUMUL_CDD = "cumul_cdd"
 CDD_SANS_FIN = "cdd_sans_fin"
 GENRES_ALERTE = (ECHEANCE_CDD, FIN_ESSAI, DUREE_CDD, RENOUVELLEMENTS, CUMUL_CDD, CDD_SANS_FIN)
 
+# Anomalies de situation : des codes, traduits à l'affichage.
+CONJOINT_HORS_MARIAGE = "conjoint_hors_mariage"
+SANS_JUSTIFICATIF = "sans_justificatif"
+ENFANTS_NEGATIFS = "enfants_negatifs"
+SITUATION_INCONNUE = "situation_inconnue"
+
 
 class AucunBaremeApplicable(Exception):
     """Aucune ligne datée ne s'applique à la date demandée."""
@@ -131,15 +137,16 @@ def parts_trimf(s, b):
 
 
 def anomalies_situation(s, b):
+    """Codes d'anomalie ; SANS_JUSTIFICATIF : parts au-dessus de la base « seul » sans justificatif reçu."""
     anomalies = []
     if s.situation not in SITUATIONS:
-        return [f"situation inconnue : {s.situation!r}"]
+        return [SITUATION_INCONNUE]
     if s.enfants_a_charge < 0:
-        return ["nombre d'enfants à charge négatif"]
+        return [ENFANTS_NEGATIFS]
     if s.conjoint_sans_revenu and s.situation != MARIE:
-        anomalies.append("conjoint sans revenu hors mariage")
+        anomalies.append(CONJOINT_HORS_MARIAGE)
     if parts_fiscales(s, b) > b.base_seul and not s.justificatifs_recus:
-        anomalies.append("parts au-dessus de 1 sans justificatif")
+        anomalies.append(SANS_JUSTIFICATIF)
     return anomalies
 
 
@@ -151,13 +158,31 @@ def ajouter_mois(jour, mois):
     return date(annee, mois_cible, min(jour.day, dernier))
 
 
+def dernier_jour_permis(debut, mois):
+    """
+    Dernier jour d'une période de `mois` mois calendaires commencée le `debut`
+    inclus : la veille du même quantième, `mois` mois plus tard. Quand la
+    veille du début est une fin de mois, la période finit en fin de mois
+    (début le 1er mars 2023, 12 mois : fin le 29 février 2024 ; début le
+    29 février 2024, 24 mois : fin le 28 février 2026).
+    """
+    veille = debut - timedelta(days=1)
+    fin = ajouter_mois(veille, mois)
+    if veille.day == calendar.monthrange(veille.year, veille.month)[1]:
+        fin = fin.replace(day=calendar.monthrange(fin.year, fin.month)[1])
+    return fin
+
+
 def _depasse(debut, fin, mois):
     """Vrai si la période [debut, fin] dure plus de `mois` mois calendaires."""
-    return fin >= ajouter_mois(debut, mois)
+    return fin > dernier_jour_permis(debut, mois)
 
 
 def alertes_contrats(contrats, limites, aujourd_hui):
     """
+    Seuls les contrats actifs sont signalés ; les contrats clos comptent
+    seulement dans le cumul (les brouillons ne sont pas transmis ici).
+
     Échéance d'un CDD actif et fin d'essai dans le délai d'alerte (bornes
     comprises ; sans délai d'essai fixé, aucune alerte d'essai) ; CDD actif sans
     date de fin ; CDD au-delà de la durée maximale ;
@@ -184,9 +209,9 @@ def alertes_contrats(contrats, limites, aujourd_hui):
             alertes.append(Alerte(CDD_SANS_FIN, c.agent, c.ident))
         if c.actif and c.fin and aujourd_hui <= c.fin <= horizon_echeance:
             alertes.append(Alerte(ECHEANCE_CDD, c.agent, c.ident, c.fin))
-        if c.fin and _depasse(c.debut, c.fin, limites.cdd_duree_max_mois):
+        if c.actif and c.fin and _depasse(c.debut, c.fin, limites.cdd_duree_max_mois):
             alertes.append(Alerte(DUREE_CDD, c.agent, c.ident, c.fin))
-        if c.rang_renouvellement > limites.cdd_renouvellements_max:
+        if c.actif and c.rang_renouvellement > limites.cdd_renouvellements_max:
             alertes.append(Alerte(RENOUVELLEMENTS, c.agent, c.ident))
 
     for agent, liste in cdd_par_agent.items():
@@ -195,8 +220,8 @@ def alertes_contrats(contrats, limites, aujourd_hui):
             continue
         premier = min(c.debut for c in bornes)
         jours = sum((c.fin - c.debut).days + 1 for c in bornes)
-        plafond = (ajouter_mois(premier, limites.cdd_cumul_max_mois) - premier).days
-        if jours > plafond:
-            dernier = max(bornes, key=lambda c: (c.debut, c.ident))
+        plafond = (dernier_jour_permis(premier, limites.cdd_cumul_max_mois) - premier).days + 1
+        dernier = max(bornes, key=lambda c: (c.debut, c.ident))
+        if jours > plafond and dernier.actif:
             alertes.append(Alerte(CUMUL_CDD, agent, dernier.ident, dernier.fin))
     return alertes

@@ -93,6 +93,8 @@ Autres contrôles :
 | 7 | Veuvage : **tranché le 31 décembre 2026** : la situation de `jed_socle` fait foi pour les parts, et le statut matrimonial de Horilla garde sa dernière valeur. | Chef de projet |
 | 8 | Faut-il un « matricule du registre » distinct du matricule Horilla, ou les deux sont-ils toujours identiques ? | RH |
 | 9 | Faut-il garder la nationalité, et la date d'expiration de la pièce (pour une alerte) ? Ni l'une ni l'autre ne sont demandées par les cahiers. | RH |
+| 10 | Quels contrats précédents comptent comme renouvellement d'un CDD (un stage, un contrat avec interruption, un CDD d'un autre poste) ? Aujourd'hui, tout contrat précédent compte. | RH |
+| 11 | Délai d'alerte avant la fin d'une période d'essai. | RH |
 
 Les questions 1 à 4 bloquent la recette, pas le développement : les tables sont livrées vides ou avec les valeurs du cahier marquées « à confirmer », et la réponse ne demande que leur mise à jour.
 

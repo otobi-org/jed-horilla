@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-31 22:35+0000\n"
+"POT-Creation-Date: 2026-12-31 23:01+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,8 +18,8 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
-#: extensions.py:12 models.py:187 templates/jed_socle/onglet.html:4
-#: views.py:111
+#: extensions.py:12 models.py:218 templates/jed_socle/onglet.html:4
+#: views.py:96 views.py:129
 msgid "JED record"
 msgstr "Dossier JED"
 
@@ -35,7 +35,7 @@ msgstr "Libellé"
 msgid "Active"
 msgstr "Actif"
 
-#: models.py:31 models.py:166
+#: models.py:31 models.py:197
 msgid "Identity document type"
 msgstr "Type de pièce d'identité"
 
@@ -59,7 +59,7 @@ msgstr "Cadre"
 msgid "Order"
 msgstr "Ordre"
 
-#: models.py:52 models.py:64 models.py:180 templates/jed_socle/onglet.html:30
+#: models.py:52 models.py:64 models.py:211 templates/jed_socle/onglet.html:30
 msgid "Category"
 msgstr "Catégorie"
 
@@ -67,7 +67,7 @@ msgstr "Catégorie"
 msgid "Categories"
 msgstr "Catégories"
 
-#: models.py:68 models.py:182 templates/jed_socle/onglet.html:30
+#: models.py:68 models.py:213 templates/jed_socle/onglet.html:30
 msgid "Step (échelon)"
 msgstr "Échelon"
 
@@ -83,7 +83,7 @@ msgstr "Durée limitée"
 msgid "Paid through payroll"
 msgstr "Payé par la paie (bulletin)"
 
-#: models.py:83 models.py:220 templates/jed_socle/onglet.html:42
+#: models.py:83 models.py:251 templates/jed_socle/onglet.html:42
 msgid "Contract type"
 msgstr "Type de contrat"
 
@@ -91,192 +91,218 @@ msgstr "Type de contrat"
 msgid "Contract types"
 msgstr "Types de contrat"
 
-#: models.py:93
+#: models.py:100
 msgid "Effective from"
 msgstr "En vigueur le"
 
-#: models.py:94
+#: models.py:101
 msgid "Source"
 msgstr "Source"
 
-#: models.py:95
+#: models.py:102
 msgid "Confirmed"
 msgstr "Confirmé"
 
-#: models.py:96
-msgid "Validated by the accountant or HR."
-msgstr "Validé par le comptable ou les RH."
+#: models.py:103
+msgid ""
+"Validated by the accountant or HR. A confirmed line can no longer be "
+"changed: add a new line with a new effective date."
+msgstr ""
+"Validé par le comptable ou les RH. Une ligne confirmée ne peut plus être "
+"modifiée : ajoutez une nouvelle ligne avec une nouvelle date d'effet."
 
-#: models.py:111
+#: models.py:121
+msgid ""
+"This line is confirmed and can no longer be changed. Add a new line with a "
+"new effective date."
+msgstr ""
+"Cette ligne est confirmée et ne peut plus être modifiée. Ajoutez une "
+"nouvelle ligne avec une nouvelle date d'effet."
+
+#: models.py:129
+msgid "This line is confirmed and can no longer be deleted."
+msgstr "Cette ligne est confirmée et ne peut plus être supprimée."
+
+#: models.py:138
 msgid "Single, divorced or widowed without dependent child"
 msgstr "Célibataire, divorcé ou veuf sans enfant à charge"
 
-#: models.py:112
+#: models.py:139
 msgid "Married, or widowed with dependent child"
 msgstr "Marié, ou veuf avec enfant à charge"
 
-#: models.py:113 models.py:173 templates/jed_socle/onglet.html:18
+#: models.py:140 models.py:204 templates/jed_socle/onglet.html:18
 msgid "Spouse without income"
 msgstr "Conjoint sans revenu"
 
-#: models.py:114
+#: models.py:141
 msgid "Per dependent child"
 msgstr "Par enfant à charge"
 
-#: models.py:115
+#: models.py:142
 msgid "Maximum"
 msgstr "Maximum"
 
-#: models.py:116
+#: models.py:143
 msgid "Non-resident"
 msgstr "Non-résident"
 
-#: models.py:117
+#: models.py:144
 msgid "TRIMF: married, spouse without income"
 msgstr "TRIMF : marié, conjoint sans revenu"
 
-#: models.py:118
+#: models.py:145
 msgid "TRIMF: all other cases"
 msgstr "TRIMF : tous les autres cas"
 
-#: models.py:121
+#: models.py:150
 msgid "Tax shares scale"
 msgstr "Barème des parts"
 
-#: models.py:122
+#: models.py:151
 msgid "Tax shares scales"
 msgstr "Barèmes des parts"
 
-#: models.py:129
+#: models.py:158
 msgid "Fixed-term contract: maximum length (months)"
 msgstr "CDD : durée maximale (mois)"
 
-#: models.py:130
+#: models.py:159
 msgid "Fixed-term contracts: maximum total (months)"
 msgstr "CDD : cumul maximal (mois)"
 
-#: models.py:131
+#: models.py:160
 msgid "Fixed-term contract: maximum renewals"
 msgstr "CDD : renouvellements maximum"
 
-#: models.py:132
+#: models.py:161
 msgid "Alert before end of contract (days)"
 msgstr "Alerte avant l'échéance du contrat (jours)"
 
-#: models.py:133
+#: models.py:162
 msgid "Alert before end of probation (days)"
 msgstr "Alerte avant la fin de l'essai (jours)"
 
-#: models.py:134
+#: models.py:163
 msgid "Empty: no probation alert."
 msgstr "Vide : aucune alerte de fin d'essai."
 
-#: models.py:137 models.py:138
+#: models.py:168 models.py:169
 msgid "Contract limits"
 msgstr "Limites des contrats"
 
-#: models.py:157
+#: models.py:188
 msgid "Single"
 msgstr "Célibataire"
 
-#: models.py:158
+#: models.py:189
 msgid "Married"
 msgstr "Marié(e)"
 
-#: models.py:159
+#: models.py:190
 msgid "Divorced"
 msgstr "Divorcé(e)"
 
-#: models.py:160
+#: models.py:191
 msgid "Widowed"
 msgstr "Veuf ou veuve"
 
-#: models.py:164
+#: models.py:195
 msgid "Employee"
 msgstr "Employé"
 
-#: models.py:167
+#: models.py:198
 msgid "Identity document number"
 msgstr "Numéro de la pièce d'identité"
 
-#: models.py:168 templates/jed_socle/onglet.html:14
+#: models.py:199 templates/jed_socle/onglet.html:14
 msgid "IPRES number"
 msgstr "Numéro IPRES"
 
-#: models.py:169 templates/jed_socle/onglet.html:15
+#: models.py:200 templates/jed_socle/onglet.html:15
 msgid "CSS number"
 msgstr "Numéro CSS"
 
-#: models.py:171 templates/jed_socle/onglet.html:16
+#: models.py:202 templates/jed_socle/onglet.html:16
 #: templates/jed_socle/onglet.html:17
 msgid "Family situation"
 msgstr "Situation familiale"
 
-#: models.py:174 templates/jed_socle/onglet.html:19
+#: models.py:205 templates/jed_socle/onglet.html:19
 msgid "Dependent children"
 msgstr "Enfants à charge"
 
-#: models.py:175 templates/jed_socle/onglet.html:20
+#: models.py:206 templates/jed_socle/onglet.html:20
 msgid "Tax resident"
 msgstr "Résident fiscal"
 
-#: models.py:176 templates/jed_socle/onglet.html:21
+#: models.py:207 templates/jed_socle/onglet.html:21
 msgid "Supporting documents received"
 msgstr "Justificatifs reçus"
 
-#: models.py:177
+#: models.py:208
 msgid "Supporting documents received on"
 msgstr "Justificatifs reçus le"
 
-#: models.py:188 sidebar.py:6
+#: models.py:219 sidebar.py:6
 msgid "JED records"
 msgstr "Dossiers JED"
 
-#: models.py:206
+#: models.py:237
 msgid "This step does not belong to the selected category."
 msgstr "Cet échelon n'appartient pas à la catégorie choisie."
 
-#: models.py:208
+#: models.py:239
 msgid "A date is given but the documents are not marked as received."
 msgstr ""
 "Une date est indiquée, mais les justificatifs ne sont pas marqués comme "
 "reçus."
 
-#: models.py:219 templates/jed_socle/onglet.html:40
+#: models.py:250 templates/jed_socle/onglet.html:40 views.py:101
 msgid "Contract"
 msgstr "Contrat"
 
-#: models.py:221 templates/jed_socle/onglet.html:43 views.py:21
+#: models.py:252 templates/jed_socle/onglet.html:43 views.py:21
 msgid "End of probation"
 msgstr "Fin de la période d'essai"
 
-#: models.py:224
+#: models.py:255
 msgid "Previous contract"
 msgstr "Contrat précédent"
 
-#: models.py:225
+#: models.py:256
 msgid "Filed with the labour inspectorate on"
 msgstr "Déposé à l'inspection du travail le"
 
-#: models.py:230 models.py:231 views.py:131
+#: models.py:261 models.py:262 views.py:149
 msgid "JED contract details"
 msgstr "Compléments JED du contrat"
 
-#: models.py:242
+#: models.py:273
 msgid "The chain of previous contracts loops."
 msgstr "La chaîne des contrats précédents boucle sur elle-même."
 
-#: models.py:257
+#: models.py:295
 msgid "A contract cannot follow itself."
 msgstr "Un contrat ne peut pas se suivre lui-même."
 
-#: models.py:259
+#: models.py:297
 msgid "The previous contract belongs to another employee."
 msgstr "Le contrat précédent appartient à un autre agent."
 
-#: models.py:266
+#: models.py:299
+#| msgid "The previous contract belongs to another employee."
+msgid "The previous contract must start before this one."
+msgstr "Le contrat précédent doit commencer avant celui-ci."
+
+#: models.py:306
 msgid "The probation ends before the contract starts."
 msgstr "La période d'essai finit avant le début du contrat."
+
+#: models.py:308
+#| msgid "The probation ends before the contract starts."
+msgid "The probation ends after the contract."
+msgstr "La période d'essai finit après le contrat."
 
 #: sidebar.py:12 templates/jed_socle/alertes.html:5
 msgid "Contract alerts"
@@ -430,14 +456,38 @@ msgstr "Cumul des CDD au-delà du maximum"
 msgid "Active fixed-term contract without an end date"
 msgstr "CDD actif sans date de fin"
 
-#: views.py:60
-msgid "Record created"
-msgstr "Dossier créé"
+#: views.py:29
+msgid "Spouse without income ticked although not married: ignored."
+msgstr "Conjoint sans revenu coché hors mariage : ignoré."
 
-#: views.py:108
+#: views.py:30
+msgid "More than the base share without supporting documents."
+msgstr "Plus que la part de base sans justificatif."
+
+#: views.py:31
+#| msgid "Per dependent child"
+msgid "Negative number of dependent children."
+msgstr "Nombre d'enfants à charge négatif."
+
+#: views.py:32
+#| msgid "Family situation"
+msgid "Unknown family situation."
+msgstr "Situation familiale inconnue."
+
+#: views.py:71
+msgid "Created"
+msgstr "Création"
+
+#: views.py:126
 msgid "JED record saved."
 msgstr "Dossier JED enregistré."
 
-#: views.py:128
+#: views.py:146
 msgid "Contract details saved."
 msgstr "Compléments du contrat enregistrés."
+
+#~ msgid "Validated by the accountant or HR."
+#~ msgstr "Validé par le comptable ou les RH."
+
+#~ msgid "Record created"
+#~ msgstr "Dossier créé"

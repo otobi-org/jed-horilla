@@ -17,6 +17,7 @@ from jed_socle.regles import (
     ContratLu,
     Limites,
     ajouter_mois,
+    dernier_jour_permis,
     alertes_contrats,
     limites_applicables,
 )
@@ -109,6 +110,17 @@ class LimitesDuCddTests(SimpleTestCase):
         c = cdd(debut=date(2025, 3, 1), fin=date(2027, 3, 1))
         self.assertIn(DUREE_CDD, [a.genre for a in alertes_contrats([c], limites(), AUJOURD_HUI)])
 
+    def test_29_fevrier(self):
+        # Début le 29 février 2024, 24 mois : dernier jour permis le 28 février 2026.
+        bon = cdd(debut=date(2024, 2, 29), fin=date(2026, 2, 28))
+        trop = cdd(ident=2, agent="T-002", debut=date(2024, 2, 29), fin=date(2026, 3, 1))
+        genres = types(alertes_contrats([bon, trop], limites(), date(2025, 6, 1)))
+        self.assertEqual(genres, [(DUREE_CDD, 2)])
+
+    def test_contrat_clos_trop_long_n_est_plus_signale(self):
+        c = cdd(debut=date(2022, 1, 1), fin=date(2025, 1, 1), actif=False, rang_renouvellement=3)
+        self.assertEqual(alertes_contrats([c], limites(), AUJOURD_HUI), [])
+
     def test_un_renouvellement_accepte_deux_signales(self):
         un = cdd(debut=date(2026, 1, 1), fin=date(2027, 6, 30), rang_renouvellement=1)
         deux = cdd(ident=2, agent="T-002", debut=date(2026, 1, 1), fin=date(2027, 6, 30), rang_renouvellement=2)
@@ -142,6 +154,13 @@ class OutilsTests(SimpleTestCase):
         self.assertEqual(ajouter_mois(date(2025, 1, 31), 1), date(2025, 2, 28))
         self.assertEqual(ajouter_mois(date(2024, 2, 29), 12), date(2025, 2, 28))
         self.assertEqual(ajouter_mois(date(2025, 3, 1), 24), date(2027, 3, 1))
+
+    def test_dernier_jour_permis(self):
+        self.assertEqual(dernier_jour_permis(date(2025, 3, 1), 24), date(2027, 2, 28))
+        self.assertEqual(dernier_jour_permis(date(2023, 3, 1), 12), date(2024, 2, 29))
+        self.assertEqual(dernier_jour_permis(date(2024, 2, 29), 24), date(2026, 2, 28))
+        self.assertEqual(dernier_jour_permis(date(2025, 1, 15), 24), date(2027, 1, 14))
+        self.assertEqual(dernier_jour_permis(date(2025, 2, 1), 1), date(2025, 2, 28))
 
     def test_limites_applicables(self):
         a, b = limites(en_vigueur_le=date(2025, 1, 1)), limites(en_vigueur_le=date(2027, 1, 1))

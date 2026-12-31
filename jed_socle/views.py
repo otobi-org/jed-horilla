@@ -25,6 +25,13 @@ LIBELLES_ALERTES = {
     regles.CDD_SANS_FIN: gettext_lazy("Active fixed-term contract without an end date"),
 }
 
+LIBELLES_ANOMALIES = {
+    regles.CONJOINT_HORS_MARIAGE: gettext_lazy("Spouse without income ticked although not married: ignored."),
+    regles.SANS_JUSTIFICATIF: gettext_lazy("More than the base share without supporting documents."),
+    regles.ENFANTS_NEGATIFS: gettext_lazy("Negative number of dependent children."),
+    regles.SITUATION_INCONNUE: gettext_lazy("Unknown family situation."),
+}
+
 
 def connexion_requise(vue):
     """Le login_required de Horilla, plus un vrai refus 403 (voir jed_fiches_poste)."""
@@ -47,20 +54,26 @@ def _profil(employe):
     return reverse("employee-view-individual", kwargs={"obj_id": employe.pk})
 
 
-def _historique(dossier):
-    """Lignes d'historique, de la plus récente à la plus ancienne, avec les champs changés."""
-    if dossier is None:
+def _historique(objet, quoi):
+    """
+    Lignes d'historique d'un dossier ou d'un complément de contrat, de la plus
+    récente à la plus ancienne, avec les champs changés. Un enregistrement
+    sans changement ne donne pas de ligne.
+    """
+    if objet is None:
         return []
-    lignes = list(dossier.history_set.select_related("history_user").order_by("-history_date"))
-    noms = {f.name: f.verbose_name for f in DossierSocle._meta.fields}
+    lignes = list(objet.history_set.select_related("history_user").order_by("-history_date", "-history_id"))
+    noms = {f.name: f.verbose_name for f in type(objet)._meta.fields}
     resultat = []
     for i, ligne in enumerate(lignes):
         precedente = lignes[i + 1] if i + 1 < len(lignes) else None
         if precedente is None:
-            champs = [_("Record created")]
+            champs = [_("Created")]
         else:
             champs = [str(noms.get(c.field, c.field)) for c in ligne.diff_against(precedente).changes]
-        resultat.append({"date": ligne.history_date, "par": ligne.history_user, "champs": champs})
+            if not champs:
+                continue
+        resultat.append({"date": ligne.history_date, "par": ligne.history_user, "quoi": quoi, "champs": champs})
     return resultat
 
 
@@ -80,17 +93,22 @@ def onglet_socle(request, pk, *args, **kwargs):
         except regles.AucunBaremeApplicable as erreur:
             erreur_bareme = str(erreur)
     contrats = []
+    historique = _historique(dossier, _("JED record"))
     for c in Contract.objects.entire().filter(employee_id=employe).order_by("-contract_start_date"):
         complement = ContratSocle.objects.filter(contrat=c).select_related("type_contrat").first()
         contrats.append({"contrat": c, "complement": complement,
                          "rang": complement.rang_renouvellement if complement else None})
+        historique += _historique(complement, f"{_('Contract')} « {c.contract_name} »")
+    historique.sort(key=lambda ligne: ligne["date"], reverse=True)
+    anomalies = [LIBELLES_ANOMALIES[code] for code in parts.anomalies] if parts else []
     return render(request, GABARITS + "onglet.html", {
         "employe": employe,
         "dossier": dossier,
         "parts": parts,
         "erreur_bareme": erreur_bareme,
         "contrats": contrats,
-        "historique": _historique(dossier),
+        "historique": historique,
+        "anomalies": anomalies,
         "peut_modifier": droits.peut_modifier(request.user),
         "peut_modifier_contrat": droits.peut_modifier_contrat(request.user),
     })

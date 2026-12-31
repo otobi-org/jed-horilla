@@ -90,10 +90,17 @@ class TypeContrat(Liste):
 
 
 class TableDatee(models.Model):
+    """
+    Ligne datée. Tant qu'elle n'est pas confirmée, elle se corrige. Une fois
+    confirmée, ses valeurs et sa date sont figées : un changement de règle se
+    fait par une nouvelle ligne, avec sa propre date d'effet, pour que les
+    calculs des dates passées ne changent pas. Toute modification est tracée.
+    """
+
     en_vigueur_le = models.DateField(_("Effective from"), unique=True)
     source = models.CharField(_("Source"), max_length=200, blank=True)
     confirme = models.BooleanField(_("Confirmed"), default=False,
-                                   help_text=_("Validated by the accountant or HR."))
+                                   help_text=_("Validated by the accountant or HR. A confirmed line can no longer be changed: add a new line with a new effective date."))
 
     class Meta:
         abstract = True
@@ -101,6 +108,26 @@ class TableDatee(models.Model):
 
     def __str__(self):
         return self.en_vigueur_le.isoformat()
+
+    def clean(self):
+        if not self.pk:
+            return
+        avant = type(self).objects.filter(pk=self.pk).first()
+        if avant is None or not avant.confirme:
+            return
+        figes = [f.name for f in self._meta.concrete_fields if f.name not in ("id", "source")]
+        changes = [nom for nom in figes if getattr(avant, nom) != getattr(self, nom)]
+        if changes:
+            raise ValidationError(_("This line is confirmed and can no longer be changed. Add a new line with a new effective date."))
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        if self.confirme:
+            raise ValidationError(_("This line is confirmed and can no longer be deleted."))
+        return super().delete(*args, **kwargs)
 
 
 def _parts():
@@ -117,6 +144,8 @@ class BaremeParts(TableDatee):
     trimf_marie_conjoint_sans_revenu = models.DecimalField(_("TRIMF: married, spouse without income"), **_parts())
     trimf_autres = models.DecimalField(_("TRIMF: all other cases"), **_parts())
 
+    history = HorillaAuditLog(related_name="history_set", bases=[HorillaAuditInfo])
+
     class Meta(TableDatee.Meta):
         verbose_name = _("Tax shares scale")
         verbose_name_plural = _("Tax shares scales")
@@ -132,6 +161,8 @@ class LimitesContrat(TableDatee):
     alerte_echeance_jours = models.PositiveSmallIntegerField(_("Alert before end of contract (days)"))
     alerte_essai_jours = models.PositiveSmallIntegerField(_("Alert before end of probation (days)"), null=True, blank=True,
                                                           help_text=_("Empty: no probation alert."))
+
+    history = HorillaAuditLog(related_name="history_set", bases=[HorillaAuditInfo])
 
     class Meta(TableDatee.Meta):
         verbose_name = _("Contract limits")
@@ -219,7 +250,7 @@ class ContratSocle(models.Model):
                                    verbose_name=_("Contract"))
     type_contrat = models.ForeignKey(TypeContrat, models.PROTECT, verbose_name=_("Contract type"))
     fin_essai = models.DateField(_("End of probation"), null=True, blank=True)
-    contrat_precedent = models.OneToOneField("payroll.Contract", models.PROTECT, null=True, blank=True,
+    contrat_precedent = models.OneToOneField("payroll.Contract", models.SET_NULL, null=True, blank=True,
                                              related_name="renouvele_par",
                                              verbose_name=_("Previous contract"))
     depose_inspection_le = models.DateField(_("Filed with the labour inspectorate on"), null=True, blank=True)
@@ -248,7 +279,14 @@ class ContratSocle(models.Model):
 
     @property
     def rang_renouvellement(self):
-        return len(self.chaine())
+        """
+        Nombre de contrats précédents dans la chaîne, quel que soit leur type
+        (limite connue, voir le plan). None si la chaîne en base boucle.
+        """
+        try:
+            return len(self.chaine())
+        except ValidationError:
+            return None
 
     def clean(self):
         erreurs = {}
@@ -257,6 +295,8 @@ class ContratSocle(models.Model):
                 erreurs["contrat_precedent"] = _("A contract cannot follow itself.")
             elif self.contrat_precedent.employee_id_id != self.contrat.employee_id_id:
                 erreurs["contrat_precedent"] = _("The previous contract belongs to another employee.")
+            elif self.contrat_precedent.contract_start_date >= self.contrat.contract_start_date:
+                erreurs["contrat_precedent"] = _("The previous contract must start before this one.")
             else:
                 try:
                     self.chaine()
@@ -264,6 +304,8 @@ class ContratSocle(models.Model):
                     erreurs.update(erreur.message_dict)
         if self.fin_essai and self.fin_essai < self.contrat.contract_start_date:
             erreurs["fin_essai"] = _("The probation ends before the contract starts.")
+        elif self.fin_essai and self.contrat.contract_end_date and self.fin_essai > self.contrat.contract_end_date:
+            erreurs["fin_essai"] = _("The probation ends after the contract.")
         if erreurs:
             raise ValidationError(erreurs)
 

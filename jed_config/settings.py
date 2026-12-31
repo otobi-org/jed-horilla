@@ -33,7 +33,10 @@ INSTALLED_APPS += [app for app in APPLICATIONS_JED if app not in INSTALLED_APPS]
 # transaction (voir jed_conges/middleware.py).
 MIDDLEWARE += [
     intergiciel
-    for intergiciel in ["jed_conges.middleware.DecisionsDeCongeEnTransaction"]
+    for intergiciel in [
+        "jed_conges.middleware.DecisionsDeCongeEnTransaction",
+        "jed_socle.protection.ExportReserveAuxRH",
+    ]
     if intergiciel not in MIDDLEWARE
 ]
 

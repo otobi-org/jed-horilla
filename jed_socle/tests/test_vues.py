@@ -36,7 +36,9 @@ def dans_groupe(utilisateur, nom):
     CompanyGroupAssignment.objects.get_or_create(user=utilisateur, company=Company.objects.first(), group=groupe)
 
 
-class EcransTests(TestCase):
+class PreparationEcrans(TestCase):
+    """Agents fictifs et outils communs ; aucun test ici, pour ne rien rejouer deux fois."""
+
     def setUp(self):
         Company.objects.create(company="Société Test", hq=True)
         self.rh = agent("Rokhaya")
@@ -57,6 +59,8 @@ class EcransTests(TestCase):
     def onglet(self, employe):
         return self.client.get(reverse("jed-socle-onglet", kwargs={"pk": employe.pk}))
 
+
+class EcransTests(PreparationEcrans):
     # --- branchement ---------------------------------------------------------
 
     def test_l_onglet_est_declare_sur_la_fiche_employe(self):
@@ -152,6 +156,37 @@ class EcransTests(TestCase):
         self.assertContains(page, "T-GOR")
         self.assertContains(page, fin.strftime("%d/%m/%Y"))
 
+    def test_historique_du_contrat_dans_l_onglet(self):
+        from payroll.models.models import Contract
+
+        contrat = Contract.objects.create(contract_name="Contrat fictif", employee_id=self.gardien,
+                                          contract_start_date=date(2026, 1, 1), contract_end_date=date(2027, 12, 31),
+                                          wage=1000, contract_status="active")
+        self.connecter(self.rh)
+        url = reverse("jed-socle-contrat", kwargs={"pk": contrat.pk})
+        self.client.post(url, {"type_contrat": self.cdd.pk})
+        self.client.post(url, {"type_contrat": self.cdd.pk, "fin_essai": "2026-03-31"})
+        self.client.post(url, {"type_contrat": self.cdd.pk, "fin_essai": "2026-03-31"})  # sans changement
+        reponse = self.onglet(self.gardien)
+        self.assertContains(reponse, "End of probation", count=2)  # en-tête du tableau et ligne d'historique
+        self.assertContains(reponse, "Contract « Contrat fictif »", count=2)  # création et modification
+
+    def test_anomalie_traduite_dans_l_onglet(self):
+        DossierSocle.objects.create(employe=self.gardien, situation=regles.MARIE, enfants_a_charge=1)
+        self.connecter(self.rh)
+        self.assertContains(self.onglet(self.gardien), "without supporting documents")
+
+    def test_responsable_rh_voit_et_modifie(self):
+        responsable_rh = agent("Ramatoulaye")
+        dans_groupe(responsable_rh.employee_user_id, "Responsable RH")
+        self.connecter(responsable_rh)
+        self.assertEqual(self.onglet(self.gardien).status_code, 200)
+        self.assertEqual(self.client.get(reverse("jed-socle-alertes")).status_code, 200)
+        reponse = self.client.post(reverse("jed-socle-modifier", kwargs={"pk": self.gardien.pk}),
+                                   {"situation": regles.VEUF, "enfants_a_charge": "1", "resident": "on"})
+        self.assertEqual(reponse.status_code, 302)
+        self.assertEqual(DossierSocle.objects.get(employe=self.gardien).situation, regles.VEUF)
+
     def test_contrat_d_un_agent_refuse_hors_rh(self):
         from payroll.models.models import Contract
 
@@ -175,3 +210,55 @@ class EcransTests(TestCase):
                                    {"type_contrat": self.cdd.pk, "contrat_precedent": autre.pk})
         self.assertEqual(reponse.status_code, 200)
         self.assertFalse(ContratSocle.objects.exists())
+
+
+class ExportTests(PreparationEcrans):
+    """B1 de la relecture : l'export générique de Horilla ne livre pas le dossier JED hors RH."""
+
+    def exporter(self, modele, colonnes, ids):
+        import json
+
+        return self.client.post(
+            reverse("export-list", kwargs={"short_id": "x"}) + f"?model={modele}",
+            {"ids": json.dumps(ids), "columns": json.dumps(colonnes), "format": "csv"},
+        )
+
+    def setUp(self):
+        super().setUp()
+        from base.models import DefaultExportPermission
+
+        # Export par défaut ouvert, comme sur la base en service.
+        DefaultExportPermission.objects.update_or_create(company_id=None, defaults={"is_enabled": True})
+        DossierSocle.objects.create(employe=self.gardien, numero_ipres="IPRESSECRET1")
+
+    def contenu(self, reponse):
+        return b"".join(reponse.streaming_content) if reponse.streaming else reponse.content
+
+    def test_par_employee_hors_rh_colonne_videe(self):
+        self.connecter(self.chef)
+        reponse = self.exporter("employee.Employee", [["IPRES", "dossier_socle__numero_ipres"]],
+                                [self.gardien.pk, self.chef.pk])
+        self.assertNotIn(b"IPRESSECRET1", self.contenu(reponse))
+
+    def test_modele_jed_socle_hors_rh_refuse(self):
+        self.connecter(self.chef)
+        dossier = DossierSocle.objects.get()
+        for modele in ("jed_socle.DossierSocle", "jed_socle.historicaldossiersocle", "JED_SOCLE.dossiersocle"):
+            with self.subTest(modele=modele):
+                ids = [dossier.pk] if "historical" not in modele else list(
+                    dossier.history_set.values_list("history_id", flat=True))
+                reponse = self.exporter(modele, [["IPRES", "numero_ipres"]], ids)
+                self.assertEqual(reponse.status_code, 403)
+                self.assertNotIn(b"IPRESSECRET1", self.contenu(reponse))
+
+    def test_rh_exporte_le_dossier(self):
+        self.connecter(self.rh)
+        reponse = self.exporter("employee.Employee", [["IPRES", "dossier_socle__numero_ipres"]],
+                                [self.gardien.pk])
+        self.assertIn(b"IPRESSECRET1", self.contenu(reponse))
+
+    def test_relations_declarees_sensibles(self):
+        from horilla_views.views import _EXPORT_SENSITIVE_PARTS
+
+        for relation in ("dossier_socle", "contrat_socle", "renouvele_par"):
+            self.assertEqual(_EXPORT_SENSITIVE_PARTS[relation], "jed_socle.view_dossiersocle")
