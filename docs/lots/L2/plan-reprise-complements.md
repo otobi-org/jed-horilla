@@ -72,7 +72,16 @@ Lit le classeur rempli, ou la section 7 du fichier de registre (`--registre`, da
 - Une erreur d'enregistrement de Horilla devient une anomalie : elle est nommée par son champ, jamais par sa valeur.
 - Le modèle refuse d'écrire dans tout dépôt git. Il est créé avec les droits 600.
 
+- Avec `--remplacer banque`, si la banque ou le numéro de compte change, la fiche bancaire est réécrite entièrement d'après le fichier : une agence ou un code non fourni redevient vide. Décision du chef de projet du 31 décembre 2026.
+- La date de naissance et la date d'entrée sont comparées telles qu'elles seront en base après l'import.
+- Une erreur d'enregistrement devient une anomalie, et ce qui avait été compté pour cet agent est retiré du bilan.
+- Les numéros de compte sont comparés sans espaces ni casse.
+
 ### Limites connues
+
+- Un contrat créé dans l'interface entre le contrôle du filet de sécurité et la fin de la transaction lui échappe : c'est une raison de plus de lancer l'import hors des heures de travail.
+- Un échange de numéros de compte entre deux agents est refusé : il se fait à la main.
+- Un cycle de responsables déjà présent dans Horilla, qui passe par un agent du fichier, bloque l'import. Au 31 décembre 2026, il n'y en a aucun.
 
 - Avec `--champs`, une anomalie sur un autre champ bloque quand même l'import.
 - « Célibataire » est traité comme absent : une saisie volontaire de « célibataire » dans l'interface depuis le 2 décembre serait remplacée sans être signalée. Au 31 décembre 2026, aucun agent n'a une autre valeur. L'historique permettrait de retrouver une saisie.

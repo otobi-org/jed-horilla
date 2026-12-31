@@ -369,3 +369,67 @@ class CorrectionsDeRelectureTests(ComplementsTests):
         info = self.info("T-V-002")
         info.save()  # Horilla doit de nouveau créer le contrat automatique
         self.assertTrue(Contract.objects.entire().filter(employee_id__badge_id="T-V-002").exists())
+
+
+class TroisiemeRelectureTests(ComplementsTests):
+    """Points AC1 à AC3 et remarques de la relecture des corrections (31 décembre 2026)."""
+
+    def test_ac1_refus_de_horilla_rapporte_comme_anomalie(self):
+        from unittest import mock
+
+        from django.core.exceptions import ValidationError
+
+        self.modele()
+        self.remplir({"T-P-003": {"enfants": 2}})
+        with mock.patch.object(Employee, "save", side_effect=ValidationError({"children": ["refusé"]})):
+            sortie = self.importer("--simuler")
+        self.assertIn("T-P-003 enregistrement : refusé par Horilla (champs : children)", sortie)
+        self.assertIn("enfants : 0 complété(s)", sortie)
+
+    def test_ac2_remplacer_la_banque_efface_l_ancienne_agence_et_l_ancien_code(self):
+        agent = self.agent("T-P-001")
+        EmployeeBankDetails.objects.create(employee_id=agent, bank_name="Banque A", branch="Agence X",
+                                           account_number="1", any_other_code1="CODE-X")
+        self.modele()
+        self.remplir({"T-P-001": {"banque": "Banque B", "agence": "", "compte": "2", "code_banque": ""}})
+        self.importer("--remplacer", "banque")
+        fiche = EmployeeBankDetails.objects.get(employee_id=agent)
+        self.assertEqual((fiche.bank_name, fiche.account_number), ("Banque B", "2"))
+        self.assertIn(fiche.branch, (None, ""))
+        self.assertIn(fiche.any_other_code1, (None, ""))
+
+    def test_ac3_naissance_comparee_a_l_entree_qui_restera_en_base(self):
+        self.modele()  # T-P-002 est entré le 2015-06-01 ; une autre date dans le fichier est un écart
+        self.remplir({"T-P-002": {"date_entree": "2025-01-01", "date_naissance": "2005-01-01"}})
+        sortie = self.importer("--simuler")
+        self.assertIn("T-P-002 date_naissance : moins de 14 ans à la date d'entrée", sortie)
+
+    def test_rebranche_aussi_apres_une_annulation_pour_anomalie(self):
+        from payroll.models.models import Contract
+
+        self.modele()
+        self.remplir({"T-V-001": {"enfants": "deux"}})
+        with self.assertRaises(CommandError):
+            self.importer()
+        info = self.info("T-V-002")
+        info.save()
+        self.assertTrue(Contract.objects.entire().filter(employee_id__badge_id="T-V-002").exists())
+
+    def test_filet_contrat_apparu_annule_sans_supprimer(self):
+        from unittest import mock
+
+        self.modele()
+        self.remplir({"T-P-003": {"date_entree": "2018-09-01"}})
+        with mock.patch(
+            "jed_reprise.management.commands.jed_reprise_complements.contrats_apparus", return_value=1
+        ), self.assertRaises(CommandError):
+            self.importer()
+        self.assertIsNone(self.info("T-P-003").date_joining)
+
+    def test_numero_de_compte_compare_sans_espaces_ni_casse(self):
+        EmployeeBankDetails.objects.create(employee_id=self.agent("T-P-001"), bank_name="Banque A",
+                                           account_number="sn01 0001", any_other_code1="")
+        self.modele()
+        self.remplir({"T-P-002": {"banque": "Banque A", "compte": "SN010001"}})
+        sortie = self.importer("--simuler")
+        self.assertIn("T-P-002 banque : numéro de compte déjà enregistré pour un autre agent", sortie)

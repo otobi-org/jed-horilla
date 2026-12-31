@@ -199,3 +199,12 @@ Fait : les neuf points de la relecture sont traités, chacun avec son test.
 
 Vérifié : 85 tests verts sous PostgreSQL. Essai à blanc sur la base en service avec le modèle non rempli : tout « inchangé » (104 dates d'entrée, 123 responsables, 179 postes, 99 naissances, 120 adresses), 0 écart, 0 anomalie, contrats inchangés (105).
 Pour : jed-relecteur.
+
+### 2026-12-31 — Claude (session principale) — complétude : relecture des corrections
+Fait : la relecture des corrections (a57c43a9a) ne relève aucun bloquant ; ses trois points à corriger sont traités, chacun avec son test.
+- AC1 : un refus de Horilla devient bien une anomalie ; le bilan et les écritures de l'agent sont retirés.
+- AC2 : décision du chef de projet — si la banque ou le compte change sous --remplacer banque, la fiche bancaire est réécrite entièrement d'après le fichier.
+- AC3 : naissance et entrée sont comparées telles qu'elles seront en base après l'import.
+- Remarques traitées : tests du rebranchement après annulation et du filet de sécurité ; MultipleObjectsReturned rattrapé ; numéros de compte comparés sans espaces ni casse ; situation sans agent ignorée. Les autres limites sont écrites dans le plan.
+Vérifié : jed_reprise vert sous PostgreSQL (106 exécutions, dont des tests hérités rejoués par les classes filles) ; nouvel essai à blanc sur la base en service avec le modèle non rempli : 0 écart, 0 anomalie.
+Pour : jed-relecteur.

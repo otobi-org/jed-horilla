@@ -18,7 +18,7 @@ from datetime import date
 from pathlib import Path
 
 from django.apps import apps
-from django.core.exceptions import ValidationError
+from django.core.exceptions import MultipleObjectsReturned, ObjectDoesNotExist, ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import DatabaseError, transaction
 from django.db.models.signals import post_save
@@ -74,6 +74,11 @@ def contrats_apparus(badges, contrats_avant):
     return (
         Contract.objects.entire().filter(employee_id__badge_id__in=badges).exclude(pk__in=contrats_avant).count()
     )
+
+
+def forme(numero):
+    """Numéro de compte comparé sans espaces ni casse."""
+    return "".join((numero or "").split()).upper()
 
 
 class Annulation(Exception):
@@ -182,28 +187,44 @@ class Command(BaseCommand):
         infos = {
             i.employee_id.badge_id: i
             for i in tout(EmployeeWorkInformation).select_related("employee_id", "reporting_manager_id")
+            if i.employee_id_id
         }
+        naissances = dict(tout(Employee).values_list("badge_id", "dob"))
 
-        # Date de naissance face à la date d'entrée déjà dans Horilla.
+        def apres_import(champ, valeur_fichier, valeur_base):
+            """La valeur qui sera en base après l'import : celle du fichier si elle s'écrit."""
+            if valeur_fichier is not None and (valeur_base is None or champ in remplacer):
+                return valeur_fichier
+            return valeur_base
+
+        # Naissance et entrée telles qu'elles seront en base après l'import.
+        deja_signale = {(b, c) for b, c, _m in anomalies}
         for badge, valeurs in a_traiter.items():
-            if valeurs and "date_naissance" in valeurs and "date_entree" not in valeurs:
-                entree = getattr(infos.get(badge), "date_joining", None)
-                if entree and age(valeurs["date_naissance"], entree) < AGE_MIN_A_L_ENTREE:
-                    anomalies.append((badge, "date_naissance", "moins de 14 ans à la date d'entrée"))
+            if not valeurs or not ({"date_naissance", "date_entree"} & set(valeurs)):
+                continue
+            naissance = apres_import("date_naissance", valeurs.get("date_naissance"), naissances.get(badge))
+            entree = apres_import("date_entree", valeurs.get("date_entree"),
+                                  getattr(infos.get(badge), "date_joining", None))
+            if naissance and entree and age(naissance, entree) < AGE_MIN_A_L_ENTREE:
+                # L'anomalie porte sur la donnée que l'import change.
+                champ = "date_naissance" if naissance == valeurs.get("date_naissance") and \
+                    naissance != naissances.get(badge) else "date_entree"
+                if (badge, champ) not in deja_signale:
+                    anomalies.append((badge, champ, "moins de 14 ans à la date d'entrée"))
 
         # Numéros de compte : uniques dans le fichier et dans Horilla.
         comptes = Counter(
-            v["banque"]["account_number"] for v in a_traiter.values() if v and "banque" in v
+            forme(v["banque"]["account_number"]) for v in a_traiter.values() if v and "banque" in v
         )
         deja = {
-            b.account_number: b.employee_id.badge_id
-            for b in tout(EmployeeBankDetails).select_related("employee_id") if b.account_number
+            forme(b.account_number): b.employee_id.badge_id
+            for b in tout(EmployeeBankDetails).select_related("employee_id") if b.account_number and b.employee_id_id
         }
         vus = set()
         for badge, valeurs in a_traiter.items():
             if not valeurs or "banque" not in valeurs:
                 continue
-            numero = valeurs["banque"]["account_number"]
+            numero = forme(valeurs["banque"]["account_number"])
             if deja.get(numero) not in (None, badge):
                 anomalies.append((badge, "banque", "numéro de compte déjà enregistré pour un autre agent"))
             elif comptes[numero] > 1:
@@ -230,14 +251,24 @@ class Command(BaseCommand):
     # --- écriture ---------------------------------------------------------------
 
     def appliquer(self, badge, valeurs, remplacer, bilan, ecarts, anomalies):
+        # Le bilan et la liste des écritures ne valent que si l'enregistrement réussit.
+        ecrits, nb_ecarts = len(self.ecrits), len(ecarts)
+        avant = {champ: Counter(compte) for champ, compte in bilan.items()}
         try:
             with transaction.atomic():
                 self._appliquer(badge, valeurs, remplacer, bilan, ecarts)
+            return
         except ValidationError as erreur:
             champs = ", ".join(sorted(getattr(erreur, "message_dict", {}) or ["?"]))
             anomalies.append((badge, "enregistrement", f"refusé par Horilla (champs : {champs})"))
         except DatabaseError as erreur:
             anomalies.append((badge, "enregistrement", f"refusé par la base ({type(erreur).__name__})"))
+        except (ObjectDoesNotExist, MultipleObjectsReturned) as erreur:
+            anomalies.append((badge, "enregistrement", f"référence introuvable ou ambiguë ({type(erreur).__name__})"))
+        del self.ecrits[ecrits:]
+        del ecarts[nb_ecarts:]
+        for champ, compte in avant.items():
+            bilan[champ] = compte
 
     def _appliquer(self, badge, valeurs, remplacer, bilan, ecarts):
         agent = tout(Employee).get(badge_id=badge)
@@ -327,6 +358,10 @@ class Command(BaseCommand):
             return
         bilan["banque"]["remplacé(s)" if differents else "complété(s)"] += 1
         a_ecrire = {**a_completer, **differents}
+        if {"bank_name", "account_number"} & set(differents):
+            # Décision du chef de projet (31 décembre 2026) : banque ou compte changés, la fiche est
+            # réécrite entièrement d'après le fichier ; un sous-champ non fourni redevient vide.
+            a_ecrire = {k: nouvelle.get(k) or None for k in CHAMPS_BANQUE}
         for cle, valeur in a_ecrire.items():
             setattr(fiche, cle, valeur)
         fiche.save()
@@ -341,7 +376,8 @@ class Command(BaseCommand):
             info = tout(EmployeeWorkInformation).filter(employee_id=agent).first()
             if champ == "banque":
                 fiche = tout(EmployeeBankDetails).filter(employee_id=agent).first()
-                lue = {k: getattr(fiche, k) for k in valeur} if fiche else None
+                lue = {k: getattr(fiche, k) or None for k in valeur} if fiche else None
+                valeur = {k: v or None for k, v in valeur.items()}
             elif champ == "poste":
                 lue = info.job_position_id_id
             else:
