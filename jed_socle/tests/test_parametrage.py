@@ -169,3 +169,21 @@ class ParametrageTests(TestCase):
                 self.lancer()
         self.assertEqual(BaremeParts.objects.count(), 0)
         self.assertEqual(TypePiece.objects.count(), 0)
+
+    def test_valeur_negative_ou_trop_grande_refusee_avec_son_fichier(self):
+        texte = (SOURCE / "parts-fiscales.csv").read_text(encoding="utf-8")
+        self.ecrire("parts-fiscales.csv", texte.replace(";1;1.5;", ";-1;1.5;"))
+        with self.assertRaises(CommandError) as erreur:
+            self.lancer()
+        self.assertIn("parts-fiscales.csv", str(erreur.exception))
+        self.ecrire("parts-fiscales.csv", texte.replace(";1;1.5;", ";1000;1.5;"))
+        with self.assertRaises(CommandError) as erreur:
+            self.lancer()
+        self.assertIn("Barème des parts", str(erreur.exception))
+        self.assertEqual(BaremeParts.objects.count(), 0)
+
+    def test_fichier_avec_bom(self):
+        texte = (SOURCE / "socle-types-piece.csv").read_text(encoding="utf-8")
+        (self.dossier / "socle-types-piece.csv").write_bytes(b"\xef\xbb\xbf" + texte.encode("utf-8"))
+        self.lancer()
+        self.assertEqual(TypePiece.objects.count(), 3)

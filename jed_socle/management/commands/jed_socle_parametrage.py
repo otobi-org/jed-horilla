@@ -14,6 +14,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
@@ -38,7 +39,7 @@ def lire(chemin, colonnes):
     if not chemin.exists():
         raise CommandError(f"{chemin.name} : fichier absent")
     # Numéros de ligne du fichier, commentaires compris, pour des messages justes.
-    numerotees = [(numero, ligne) for numero, ligne in enumerate(chemin.read_text(encoding="utf-8").splitlines(), start=1)
+    numerotees = [(numero, ligne) for numero, ligne in enumerate(chemin.read_text(encoding="utf-8-sig").splitlines(), start=1)
                   if ligne.strip() and not ligne.startswith("#")]
     if not numerotees:
         raise CommandError(f"{chemin.name} : aucune ligne d'en-tête")
@@ -71,9 +72,12 @@ class Lecteur:
 
     def decimal(self, ligne, colonne):
         try:
-            return Decimal(ligne[colonne])
+            valeur = Decimal(ligne[colonne])
         except InvalidOperation:
             raise self.erreur(colonne, ligne[colonne]) from None
+        if not valeur.is_finite() or valeur < 0:
+            raise self.erreur(colonne, ligne[colonne])
+        return valeur
 
     def entier(self, ligne, colonne, vide=False):
         if vide and ligne[colonne] == "":
@@ -108,7 +112,11 @@ class Command(BaseCommand):
         try:
             with transaction.atomic():
                 for table, modele, cle, valeurs in lots:
-                    self.ecrire(table, modele, cle, valeurs)
+                    try:
+                        self.ecrire(table, modele, cle, valeurs)
+                    except ValidationError as erreur:
+                        lisible = " / ".join(str(v[1] if isinstance(v, tuple) else v) for v in cle.values())
+                        raise CommandError(f"{table}, {lisible} : valeur refusée ({'; '.join(erreur.messages)})") from None
                 if simuler:
                     raise Simulation
         except Simulation:
@@ -120,6 +128,7 @@ class Command(BaseCommand):
     def preparer(self):
         lots = []
         nom = "parts-fiscales.csv"
+        # Chaque lot porte son origine, pour situer une erreur de validation en base.
         champs = ["base_seul", "base_marie_ou_veuf_avec_enfant", "conjoint_sans_revenu", "par_enfant",
                   "maximum", "non_resident", "trimf_marie_conjoint_sans_revenu", "trimf_autres"]
         for numero, ligne in lire(self.dossier / nom, ["en_vigueur_le", *champs, "source", "confirme"]):

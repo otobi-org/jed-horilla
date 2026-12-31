@@ -124,10 +124,14 @@ class TableDatee(models.Model):
         self.full_clean()
         super().save(*args, **kwargs)
 
-    def delete(self, *args, **kwargs):
-        if self.confirme:
-            raise ValidationError(_("This line is confirmed and can no longer be deleted."))
-        return super().delete(*args, **kwargs)
+
+def refuser_suppression_confirmee(sender, instance, **kwargs):
+    """
+    Branché sur pre_delete pour les tables datées : couvre aussi les
+    suppressions en masse (QuerySet.delete, action de l'administration).
+    """
+    if getattr(instance, "confirme", False):
+        raise ValidationError(_("This line is confirmed and can no longer be deleted."))
 
 
 def _parts():
@@ -312,3 +316,8 @@ class ContratSocle(models.Model):
     def save(self, *args, **kwargs):
         self.full_clean()
         super().save(*args, **kwargs)
+
+
+for _modele in (BaremeParts, LimitesContrat):
+    models.signals.pre_delete.connect(refuser_suppression_confirmee, sender=_modele,
+                                      dispatch_uid=f"jed_socle_confirmee_{_modele.__name__}")

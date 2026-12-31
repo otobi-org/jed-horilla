@@ -236,3 +236,10 @@ Constaté à côté : `makemigrations --check` signale sur `jedhr-20` des change
 Reste : seconde relecture ; accord du chef de projet pour la fusion, la protection de l'export et la mise en service (sauvegarde, `migrate`, `jed_socle_parametrage`, `compilemessages`, redémarrage) ; colonnes de `jed_socle` dans l'import de `jed_reprise` ; reprise des contrats réels.
 Questions : fiche, questions 1 à 5 et 8 à 11 (comptable et RH).
 Pour : jed-relecteur (seconde relecture), puis le chef de projet.
+
+### 2026-12-31 — Claude (session principale) — jed_socle : corrections de la seconde relecture
+Fait : B2 (regroupement, tri, regroupement de l'API sur un champ choisi par le client) fermé par l'intergiciel de `protection.py`, qui refuse hors RH toute requête citant `dossier_socle`, `contrat_socle` ou `renouvele_par` dans un paramètre ; C1 lignes confirmées protégées des suppressions en masse (récepteur `pre_delete`) et de la suppression dans l'administration ; C2 cumul avec interruptions documenté (plan, point 4) et posé en question 12 ; remarques : chargement refusant décimales négatives ou refusées en base (avec fichier et clé), fichiers avec BOM acceptés, docstring et plan corrigés (Horilla refuse déjà l'export direct des modèles `jed_socle`), en-tête « fuzzy » retiré du catalogue.
+Vérifié : 102 tests de `jed_socle` verts ; suites `jed_*`, `employee`, `payroll`, `leave`, `base`, `horilla_api`, `horilla_views`, `attendance` : 3 931 tests, 31 échecs et 4 erreurs, tous dans six modules (`test_forecast_request`, `test_leave_forecast_api`, `test_telemetry`, `test_export_permission_seeding`, `test_demo_date_windows`, `test_api_versioning`) qui donnent exactement le même résultat sur `jedhr-20` sans `jed_socle` (31 échecs, 4 erreurs) : antérieurs, non liés. La fuite par regroupement n'a pas été reproduite dans un test ; le refus l'est.
+Reste : troisième relecture ; accord du chef de projet (fusion, protection, mise en service).
+Questions : fiche, questions 12 (RH ou juriste) et 13 (chef de projet) ajoutées.
+Pour : jed-relecteur, puis le chef de projet.

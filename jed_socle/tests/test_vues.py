@@ -262,3 +262,43 @@ class ExportTests(PreparationEcrans):
 
         for relation in ("dossier_socle", "contrat_socle", "renouvele_par"):
             self.assertEqual(_EXPORT_SENSITIVE_PARTS[relation], "jed_socle.view_dossiersocle")
+
+
+class ChampsChoisisParLeClientTests(PreparationEcrans):
+    """B2 de la seconde relecture : regroupement, tri et filtres sur un champ choisi par le client."""
+
+    def setUp(self):
+        super().setUp()
+        DossierSocle.objects.create(employe=self.gardien, numero_ipres="IPRESSECRET2")
+
+    def test_regroupement_par_le_responsable_refuse(self):
+        self.connecter(self.chef)
+        for parametres in ({"field": "dossier_socle__numero_ipres"},
+                           {"nested_fields": "dossier_socle__numero_ipres"},
+                           {"groupby_field": "dossier_socle__situation"},
+                           {"orderby": "dossier_socle__numero_ipres"},
+                           {"orderby": "-dossier_socle__numero_ipres"},
+                           {"field": "contract_set__contrat_socle__fin_essai"}):
+            with self.subTest(parametres=parametres):
+                reponse = self.client.get(reverse("employees-list"), parametres, HTTP_HX_REQUEST="true")
+                self.assertEqual(reponse.status_code, 403)
+                self.assertNotContains(reponse, "IPRESSECRET2", status_code=403)
+
+    def test_meme_requete_en_post_refusee(self):
+        self.connecter(self.chef)
+        reponse = self.client.post(reverse("employees-list"), {"field": "dossier_socle__numero_ipres"},
+                                   HTTP_HX_REQUEST="true")
+        self.assertEqual(reponse.status_code, 403)
+
+    def test_liste_normale_du_responsable_non_touchee(self):
+        self.connecter(self.chef)
+        reponse = self.client.get(reverse("employees-list"), {"field": "employee_work_info__department_id"},
+                                  HTTP_HX_REQUEST="true")
+        self.assertNotEqual(reponse.status_code, 403)
+
+    def test_rh_peut_regrouper(self):
+        self.connecter(self.rh)
+        reponse = self.client.get(reverse("employees-list"), {"field": "dossier_socle__numero_ipres"},
+                                  HTTP_HX_REQUEST="true")
+        self.assertNotEqual(reponse.status_code, 403)
+

@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import ProtectedError
 from django.test import TestCase
 
@@ -168,9 +169,30 @@ class TablesDateesTests(Preparation):
         with self.assertRaises(ValidationError):
             b.save()
         b.refresh_from_db()
-        with self.assertRaises(ValidationError):
+        with self.assertRaises(ValidationError), transaction.atomic():
             b.delete()
         self.assertEqual(BaremeParts.objects.get().maximum, D("5"))
+
+    def test_suppression_en_masse_d_une_ligne_confirmee_refusee(self):
+        bareme(date(2026, 1, 1), confirme=True)
+        bareme(date(2027, 1, 1))
+        with self.assertRaises(ValidationError), transaction.atomic():
+            BaremeParts.objects.all().delete()
+        self.assertEqual(BaremeParts.objects.count(), 2)
+        BaremeParts.objects.filter(confirme=False).delete()
+        self.assertEqual(BaremeParts.objects.count(), 1)
+
+    def test_administration_sans_suppression_d_une_ligne_confirmee(self):
+        from django.contrib.admin.sites import site
+        from django.test import RequestFactory
+
+        b = bareme(date(2026, 1, 1), confirme=True)
+        modele_admin = site._registry[BaremeParts]
+        requete = RequestFactory().get("/")
+        requete.user = type("Super", (), {"is_active": True, "is_staff": True, "is_superuser": True,
+                                          "has_perm": lambda self, p, o=None: True})()
+        self.assertFalse(modele_admin.has_delete_permission(requete, b))
+        self.assertNotIn("delete_selected", modele_admin.get_actions(requete))
 
     def test_source_d_une_ligne_confirmee_reste_corrigeable(self):
         lim = limites()
