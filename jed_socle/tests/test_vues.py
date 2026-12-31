@@ -1,0 +1,177 @@
+"""Écrans de jed_socle : onglet de l'agent, formulaires, page des alertes, droits."""
+
+from datetime import date, timedelta
+from decimal import Decimal
+
+from django.contrib.auth.models import Group, Permission
+from django.test import TestCase
+from django.urls import reverse
+
+from base.models import Company, CompanyGroupAssignment
+from employee.models import Employee, EmployeeWorkInformation
+from jed_socle import regles
+from jed_socle.models import BaremeParts, ContratSocle, DossierSocle, LimitesContrat, TypeContrat
+
+
+def agent(prenom, responsable=None):
+    from payroll.models.models import Contract
+
+    employe = Employee.objects.create(employee_first_name=prenom, employee_last_name="Fictif",
+                                      badge_id=f"T-{prenom[:3].upper()}",
+                                      email=f"{prenom.lower()}@exemple.test", phone="770000000")
+    info, _cree = EmployeeWorkInformation.objects.get_or_create(employee_id=employe)
+    info.reporting_manager_id = responsable
+    info.save()
+    Contract.objects.entire().filter(employee_id=employe).delete()
+    utilisateur = employe.employee_user_id
+    if hasattr(utilisateur, "is_new_employee"):
+        utilisateur.is_new_employee = False
+        utilisateur.save()
+    return employe
+
+
+def dans_groupe(utilisateur, nom):
+    groupe = Group.objects.get(name=nom)
+    utilisateur.groups.add(groupe)
+    CompanyGroupAssignment.objects.get_or_create(user=utilisateur, company=Company.objects.first(), group=groupe)
+
+
+class EcransTests(TestCase):
+    def setUp(self):
+        Company.objects.create(company="Société Test", hq=True)
+        self.rh = agent("Rokhaya")
+        dans_groupe(self.rh.employee_user_id, "RH")
+        self.chef = agent("Cheikh")
+        self.gardien = agent("Gora", responsable=self.chef)
+        BaremeParts.objects.create(
+            en_vigueur_le=date(2020, 1, 1), base_seul=Decimal("1"), base_marie_ou_veuf_avec_enfant=Decimal("1.5"),
+            conjoint_sans_revenu=Decimal("0.5"), par_enfant=Decimal("0.5"), maximum=Decimal("5"),
+            non_resident=Decimal("1"), trimf_marie_conjoint_sans_revenu=Decimal("2"), trimf_autres=Decimal("1"))
+        LimitesContrat.objects.create(en_vigueur_le=date(2020, 1, 1), cdd_duree_max_mois=24, cdd_cumul_max_mois=48,
+                                      cdd_renouvellements_max=1, alerte_echeance_jours=30, alerte_essai_jours=None)
+        self.cdd = TypeContrat.objects.create(code="CDD", libelle="CDD test", duree_limitee=True)
+
+    def connecter(self, employe):
+        self.client.force_login(employe.employee_user_id)
+
+    def onglet(self, employe):
+        return self.client.get(reverse("jed-socle-onglet", kwargs={"pk": employe.pk}))
+
+    # --- branchement ---------------------------------------------------------
+
+    def test_l_onglet_est_declare_sur_la_fiche_employe(self):
+        from employee.cbv.employee_profile import EmployeeProfileView
+
+        vues = [o["view"].__name__ for o in EmployeeProfileView.tabs if hasattr(o["view"], "__name__")]
+        self.assertIn("onglet_socle", vues)
+
+    def test_groupes_recoivent_les_droits(self):
+        for nom in ("RH", "Responsable RH"):
+            codes = set(Group.objects.get(name=nom).permissions.filter(content_type__app_label="jed_socle")
+                        .values_list("codename", flat=True))
+            self.assertTrue({"view_dossiersocle", "change_dossiersocle", "add_dossiersocle",
+                             "view_contratsocle", "change_contratsocle", "add_contratsocle"} <= codes, nom)
+
+    # --- droits ----------------------------------------------------------------
+
+    def test_rh_voit_l_onglet_avec_les_parts(self):
+        DossierSocle.objects.create(employe=self.gardien, situation=regles.MARIE, enfants_a_charge=2,
+                                    justificatifs_recus=True)
+        self.connecter(self.rh)
+        reponse = self.onglet(self.gardien)
+        self.assertEqual(reponse.status_code, 200)
+        self.assertContains(reponse, "2.5")
+        self.assertContains(reponse, "not confirmed")
+
+    def test_onglet_sans_dossier(self):
+        self.connecter(self.rh)
+        reponse = self.onglet(self.gardien)
+        self.assertEqual(reponse.status_code, 200)
+        self.assertContains(reponse, "No JED record yet")
+
+    def test_l_agent_ne_voit_pas_son_dossier_jed(self):
+        self.connecter(self.gardien)
+        self.assertEqual(self.onglet(self.gardien).status_code, 403)
+
+    def test_le_responsable_ne_voit_pas_le_dossier_de_son_equipe(self):
+        self.connecter(self.chef)
+        self.assertEqual(self.onglet(self.gardien).status_code, 403)
+
+    def test_formulaire_refuse_hors_rh(self):
+        self.connecter(self.chef)
+        url = reverse("jed-socle-modifier", kwargs={"pk": self.gardien.pk})
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.post(url, {"situation": regles.MARIE}).status_code, 403)
+        self.assertFalse(DossierSocle.objects.exists())
+
+    def test_alertes_refusees_hors_rh(self):
+        self.connecter(self.chef)
+        self.assertEqual(self.client.get(reverse("jed-socle-alertes")).status_code, 403)
+
+    # --- saisie --------------------------------------------------------------
+
+    def test_rh_cree_puis_modifie_le_dossier_avec_historique(self):
+        self.connecter(self.rh)
+        url = reverse("jed-socle-modifier", kwargs={"pk": self.gardien.pk})
+        donnees = {"situation": regles.MARIE, "enfants_a_charge": "1", "resident": "on", "numero_ipres": "ip 1"}
+        reponse = self.client.post(url, donnees)
+        self.assertEqual(reponse.status_code, 302)
+        dossier = DossierSocle.objects.get(employe=self.gardien)
+        self.assertEqual((dossier.situation, dossier.enfants_a_charge, dossier.numero_ipres), (regles.MARIE, 1, "IP1"))
+        donnees["enfants_a_charge"] = "3"
+        self.client.post(url, donnees)
+        dossier.refresh_from_db()
+        self.assertEqual(dossier.enfants_a_charge, 3)
+        self.assertEqual(dossier.history_set.count(), 2)
+        self.assertEqual(dossier.history_set.latest("history_date").history_user, self.rh.employee_user_id)
+        self.assertContains(self.onglet(self.gardien), "Dependent children")
+
+    def test_erreur_de_saisie_reaffiche_le_formulaire(self):
+        DossierSocle.objects.create(employe=self.chef, numero_css="C1")
+        self.connecter(self.rh)
+        url = reverse("jed-socle-modifier", kwargs={"pk": self.gardien.pk})
+        reponse = self.client.post(url, {"situation": regles.CELIBATAIRE, "enfants_a_charge": "0",
+                                         "resident": "on", "numero_css": "c 1"})
+        self.assertEqual(reponse.status_code, 200)
+        self.assertFalse(DossierSocle.objects.filter(employe=self.gardien).exists())
+
+    def test_rh_complete_un_contrat_et_voit_l_alerte(self):
+        from payroll.models.models import Contract
+
+        fin = date.today() + timedelta(days=10)
+        contrat = Contract.objects.create(contract_name="Contrat fictif", employee_id=self.gardien,
+                                          contract_start_date=date.today() - timedelta(days=200),
+                                          contract_end_date=fin, wage=1000, contract_status="active")
+        self.connecter(self.rh)
+        url = reverse("jed-socle-contrat", kwargs={"pk": contrat.pk})
+        reponse = self.client.post(url, {"type_contrat": self.cdd.pk})
+        self.assertEqual(reponse.status_code, 302)
+        self.assertTrue(ContratSocle.objects.filter(contrat=contrat, type_contrat=self.cdd).exists())
+        page = self.client.get(reverse("jed-socle-alertes"))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "T-GOR")
+        self.assertContains(page, fin.strftime("%d/%m/%Y"))
+
+    def test_contrat_d_un_agent_refuse_hors_rh(self):
+        from payroll.models.models import Contract
+
+        contrat = Contract.objects.create(contract_name="Contrat fictif", employee_id=self.gardien,
+                                          contract_start_date=date(2026, 1, 1), wage=1000, contract_status="active")
+        self.connecter(self.gardien)
+        url = reverse("jed-socle-contrat", kwargs={"pk": contrat.pk})
+        self.assertEqual(self.client.post(url, {"type_contrat": self.cdd.pk}).status_code, 403)
+        self.assertFalse(ContratSocle.objects.exists())
+
+    def test_contrat_precedent_limite_aux_contrats_de_l_agent(self):
+        from payroll.models.models import Contract
+
+        autre = Contract.objects.create(contract_name="Autre", employee_id=self.chef,
+                                        contract_start_date=date(2025, 1, 1), contract_end_date=date(2025, 6, 30),
+                                        wage=1000, contract_status="expired")
+        contrat = Contract.objects.create(contract_name="Contrat fictif", employee_id=self.gardien,
+                                          contract_start_date=date(2026, 1, 1), wage=1000, contract_status="active")
+        self.connecter(self.rh)
+        reponse = self.client.post(reverse("jed-socle-contrat", kwargs={"pk": contrat.pk}),
+                                   {"type_contrat": self.cdd.pk, "contrat_precedent": autre.pk})
+        self.assertEqual(reponse.status_code, 200)
+        self.assertFalse(ContratSocle.objects.exists())

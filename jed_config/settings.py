@@ -38,7 +38,7 @@ MIDDLEWARE += [
 ]
 
 # Applications JED qui ajoutent une entrée au menu latéral.
-SIDEBARS += [app for app in ["jed_fiches_poste", "jed_conges"] if app not in SIDEBARS]
+SIDEBARS += [app for app in ["jed_fiches_poste", "jed_conges", "jed_socle"] if app not in SIDEBARS]
 
 # --- Congés (lot L3) --------------------------------------------------------
 # Décisions D1 à D7 de data/referentiels/regles-conges-horilla.md (section 1).

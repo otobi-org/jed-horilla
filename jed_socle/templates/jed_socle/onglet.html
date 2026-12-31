@@ -1,0 +1,74 @@
+{% load i18n %}
+<div class="oh-card" style="padding:1.25rem">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem">
+        <h3 style="margin:0">{% trans "JED record" %}</h3>
+        {% if peut_modifier %}<a class="oh-btn oh-btn--secondary" href="{% url 'jed-socle-modifier' employe.pk %}">{% if dossier %}{% trans "Edit" %}{% else %}{% trans "Create the JED record" %}{% endif %}</a>{% endif %}
+    </div>
+    {% if not dossier %}
+        <p style="color:#888">{% trans "No JED record yet for this employee." %}</p>
+    {% else %}
+        <table class="oh-table" style="width:100%;margin-bottom:1rem">
+            <tbody>
+                <tr><th colspan="2" style="text-align:left;padding:.5rem">{% trans "Identifiers" %}</th></tr>
+                <tr><td style="padding:.25rem .5rem">{% trans "Identity document" %}</td><td>{{ dossier.type_piece|default:"—" }} {{ dossier.numero_piece }}</td></tr>
+                <tr><td style="padding:.25rem .5rem">{% trans "IPRES number" %}</td><td>{{ dossier.numero_ipres|default:"—" }}</td></tr>
+                <tr><td style="padding:.25rem .5rem">{% trans "CSS number" %}</td><td>{{ dossier.numero_css|default:"—" }}</td></tr>
+                <tr><th colspan="2" style="text-align:left;padding:.5rem">{% trans "Family situation" %}</th></tr>
+                <tr><td style="padding:.25rem .5rem">{% trans "Family situation" %}</td><td>{{ dossier.get_situation_display }}</td></tr>
+                <tr><td style="padding:.25rem .5rem">{% trans "Spouse without income" %}</td><td>{{ dossier.conjoint_sans_revenu|yesno:_("Yes,No") }}</td></tr>
+                <tr><td style="padding:.25rem .5rem">{% trans "Dependent children" %}</td><td>{{ dossier.enfants_a_charge }}</td></tr>
+                <tr><td style="padding:.25rem .5rem">{% trans "Tax resident" %}</td><td>{{ dossier.resident|yesno:_("Yes,No") }}</td></tr>
+                <tr><td style="padding:.25rem .5rem">{% trans "Supporting documents received" %}</td><td>{{ dossier.justificatifs_recus|yesno:_("Yes,No") }}{% if dossier.justificatifs_le %} ({{ dossier.justificatifs_le|date:"d/m/Y" }}){% endif %}</td></tr>
+                <tr><td style="padding:.25rem .5rem">{% trans "Tax shares" %}</td><td>
+                    {% if parts %}<strong>{{ parts.fiscales|floatformat:"-2" }}</strong> — {% trans "TRIMF shares" %} <strong>{{ parts.trimf|floatformat:"-2" }}</strong>
+                        <small style="color:#666">({% trans "scale in force from" %} {{ parts.bareme.en_vigueur_le|date:"d/m/Y" }}{% if not parts.bareme.confirme %}, <span style="color:#b26a00">{% trans "scale not confirmed" %}</span>{% endif %})</small>
+                        {% for anomalie in parts.anomalies %}<div style="color:#b00020">{{ anomalie }}</div>{% endfor %}
+                    {% else %}<span style="color:#b00020">{{ erreur_bareme }}</span>{% endif %}
+                </td></tr>
+                <tr><th colspan="2" style="text-align:left;padding:.5rem">{% trans "Classification" %}</th></tr>
+                <tr><td style="padding:.25rem .5rem">{% trans "Collective agreement" %}</td><td>{{ dossier.categorie.convention|default:"—" }}</td></tr>
+                <tr><td style="padding:.25rem .5rem">{% trans "Category" %} / {% trans "Step (échelon)" %}</td><td>{{ dossier.categorie|default:"—" }}{% if dossier.echelon %} / {{ dossier.echelon.code }}{% endif %}</td></tr>
+                <tr><td style="padding:.25rem .5rem">{% trans "Executive (cadre)" %}</td><td>{{ dossier.cadre|yesno:_("Yes,No") }}</td></tr>
+            </tbody>
+        </table>
+    {% endif %}
+
+    <h4>{% trans "Contracts" %}</h4>
+    {% if contrats %}
+        <table class="oh-table" style="width:100%;margin-bottom:1rem">
+            <thead><tr>
+                <th style="text-align:left;padding:.5rem">{% trans "Contract" %}</th>
+                <th style="text-align:left;padding:.5rem">{% trans "Dates" %}</th>
+                <th style="text-align:left;padding:.5rem">{% trans "Contract type" %}</th>
+                <th style="text-align:left;padding:.5rem">{% trans "End of probation" %}</th>
+                <th style="text-align:left;padding:.5rem">{% trans "Renewal" %}</th>
+                <th></th>
+            </tr></thead>
+            <tbody>
+            {% for ligne in contrats %}
+                <tr>
+                    <td style="padding:.25rem .5rem">{{ ligne.contrat.contract_name }} ({{ ligne.contrat.get_contract_status_display }})</td>
+                    <td>{{ ligne.contrat.contract_start_date|date:"d/m/Y" }} → {{ ligne.contrat.contract_end_date|date:"d/m/Y"|default:"—" }}</td>
+                    <td>{{ ligne.complement.type_contrat|default:"—" }}</td>
+                    <td>{{ ligne.complement.fin_essai|date:"d/m/Y"|default:"—" }}</td>
+                    <td>{% if ligne.complement %}{{ ligne.rang }}{% else %}—{% endif %}</td>
+                    <td>{% if peut_modifier_contrat %}<a class="oh-btn oh-btn--light" href="{% url 'jed-socle-contrat' ligne.contrat.pk %}">{% if ligne.complement %}{% trans "Edit" %}{% else %}{% trans "Complete" %}{% endif %}</a>{% endif %}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <p style="color:#888">{% trans "No contract in Horilla for this employee." %}</p>
+    {% endif %}
+
+    {% if historique %}
+        <h4>{% trans "History" %}</h4>
+        <table class="oh-table" style="width:100%">
+            <tbody>
+            {% for ligne in historique %}
+                <tr><td style="padding:.25rem .5rem;white-space:nowrap">{{ ligne.date|date:"d/m/Y H:i" }}</td><td>{{ ligne.par|default:"—" }}</td><td>{{ ligne.champs|join:", " }}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
+</div>
