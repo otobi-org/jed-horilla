@@ -1,0 +1,272 @@
+"""
+Modèles de jed_socle : listes modifiables, tables datées, dossier de l'agent et
+complément de son contrat. Les tables de Horilla ne sont pas modifiées : tout
+se rattache par des relations un-à-un.
+"""
+
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.utils.translation import gettext_lazy as _
+
+from horilla_audit.models import HorillaAuditInfo, HorillaAuditLog
+from jed_socle import regles
+
+# --- listes modifiables -------------------------------------------------------
+
+
+class Liste(models.Model):
+    code = models.CharField(_("Code"), max_length=30)
+    libelle = models.CharField(_("Label"), max_length=100)
+    actif = models.BooleanField(_("Active"), default=True)
+
+    class Meta:
+        abstract = True
+
+    def __str__(self):
+        return self.libelle
+
+
+class TypePiece(Liste):
+    class Meta:
+        verbose_name = _("Identity document type")
+        verbose_name_plural = _("Identity document types")
+        ordering = ["libelle"]
+        constraints = [models.UniqueConstraint(fields=["code"], name="jed_socle_typepiece_code")]
+
+
+class Convention(Liste):
+    class Meta:
+        verbose_name = _("Collective agreement")
+        verbose_name_plural = _("Collective agreements")
+        ordering = ["libelle"]
+        constraints = [models.UniqueConstraint(fields=["code"], name="jed_socle_convention_code")]
+
+
+class Categorie(Liste):
+    convention = models.ForeignKey(Convention, models.PROTECT, related_name="categories",
+                                   verbose_name=_("Collective agreement"))
+    cadre = models.BooleanField(_("Executive (cadre)"), default=False)
+    ordre = models.PositiveSmallIntegerField(_("Order"), default=0)
+
+    class Meta:
+        verbose_name = _("Category")
+        verbose_name_plural = _("Categories")
+        ordering = ["convention", "ordre", "code"]
+        constraints = [models.UniqueConstraint(fields=["convention", "code"],
+                                               name="jed_socle_categorie_code")]
+
+    def __str__(self):
+        return f"{self.code} — {self.libelle}"
+
+
+class Echelon(Liste):
+    categorie = models.ForeignKey(Categorie, models.PROTECT, related_name="echelons",
+                                  verbose_name=_("Category"))
+    ordre = models.PositiveSmallIntegerField(_("Order"), default=0)
+
+    class Meta:
+        verbose_name = _("Step (échelon)")
+        verbose_name_plural = _("Steps (échelons)")
+        ordering = ["categorie", "ordre", "code"]
+        constraints = [models.UniqueConstraint(fields=["categorie", "code"],
+                                               name="jed_socle_echelon_code")]
+
+    def __str__(self):
+        return f"{self.categorie.code} / {self.code}"
+
+
+class TypeContrat(Liste):
+    duree_limitee = models.BooleanField(_("Fixed term"), default=False)
+    avec_bulletin = models.BooleanField(_("Paid through payroll"), default=True)
+
+    class Meta:
+        verbose_name = _("Contract type")
+        verbose_name_plural = _("Contract types")
+        ordering = ["libelle"]
+        constraints = [models.UniqueConstraint(fields=["code"], name="jed_socle_typecontrat_code")]
+
+
+# --- tables datées ------------------------------------------------------------
+
+
+class TableDatee(models.Model):
+    en_vigueur_le = models.DateField(_("Effective from"), unique=True)
+    source = models.CharField(_("Source"), max_length=200, blank=True)
+    confirme = models.BooleanField(_("Confirmed"), default=False,
+                                   help_text=_("Validated by the accountant or HR."))
+
+    class Meta:
+        abstract = True
+        ordering = ["-en_vigueur_le"]
+
+    def __str__(self):
+        return self.en_vigueur_le.isoformat()
+
+
+def _parts():
+    return dict(max_digits=4, decimal_places=2)
+
+
+class BaremeParts(TableDatee):
+    base_seul = models.DecimalField(_("Single, divorced or widowed without dependent child"), **_parts())
+    base_marie_ou_veuf_avec_enfant = models.DecimalField(_("Married, or widowed with dependent child"), **_parts())
+    conjoint_sans_revenu = models.DecimalField(_("Spouse without income"), **_parts())
+    par_enfant = models.DecimalField(_("Per dependent child"), **_parts())
+    maximum = models.DecimalField(_("Maximum"), **_parts())
+    non_resident = models.DecimalField(_("Non-resident"), **_parts())
+    trimf_marie_conjoint_sans_revenu = models.DecimalField(_("TRIMF: married, spouse without income"), **_parts())
+    trimf_autres = models.DecimalField(_("TRIMF: all other cases"), **_parts())
+
+    class Meta(TableDatee.Meta):
+        verbose_name = _("Tax shares scale")
+        verbose_name_plural = _("Tax shares scales")
+
+    def vers_regle(self):
+        return regles.Bareme(**{f.name: getattr(self, f.name) for f in regles.Bareme.__dataclass_fields__.values()})
+
+
+class LimitesContrat(TableDatee):
+    cdd_duree_max_mois = models.PositiveSmallIntegerField(_("Fixed-term contract: maximum length (months)"))
+    cdd_cumul_max_mois = models.PositiveSmallIntegerField(_("Fixed-term contracts: maximum total (months)"))
+    cdd_renouvellements_max = models.PositiveSmallIntegerField(_("Fixed-term contract: maximum renewals"))
+    alerte_echeance_jours = models.PositiveSmallIntegerField(_("Alert before end of contract (days)"))
+    alerte_essai_jours = models.PositiveSmallIntegerField(_("Alert before end of probation (days)"), null=True, blank=True,
+                                                          help_text=_("Empty: no probation alert."))
+
+    class Meta(TableDatee.Meta):
+        verbose_name = _("Contract limits")
+        verbose_name_plural = _("Contract limits")
+
+    def vers_regle(self):
+        return regles.Limites(**{f.name: getattr(self, f.name) for f in regles.Limites.__dataclass_fields__.values()})
+
+
+# --- dossier de l'agent -------------------------------------------------------
+
+
+def forme(numero):
+    """Numéro comparé sans espaces ni casse ; vide devient None."""
+    if numero is None:
+        return None
+    numero = "".join(str(numero).split()).upper()
+    return numero or None
+
+
+class DossierSocle(models.Model):
+    SITUATIONS = [
+        (regles.CELIBATAIRE, _("Single")),
+        (regles.MARIE, _("Married")),
+        (regles.DIVORCE, _("Divorced")),
+        (regles.VEUF, _("Widowed")),
+    ]
+
+    employe = models.OneToOneField("employee.Employee", models.CASCADE, related_name="dossier_socle",
+                                   verbose_name=_("Employee"))
+    type_piece = models.ForeignKey(TypePiece, models.PROTECT, null=True, blank=True,
+                                   verbose_name=_("Identity document type"))
+    numero_piece = models.CharField(_("Identity document number"), max_length=50, blank=True)
+    numero_ipres = models.CharField(_("IPRES number"), max_length=30, null=True, blank=True, unique=True)
+    numero_css = models.CharField(_("CSS number"), max_length=30, null=True, blank=True, unique=True)
+
+    situation = models.CharField(_("Family situation"), max_length=20, choices=SITUATIONS,
+                                 default=regles.CELIBATAIRE)
+    conjoint_sans_revenu = models.BooleanField(_("Spouse without income"), default=False)
+    enfants_a_charge = models.PositiveSmallIntegerField(_("Dependent children"), default=0)
+    resident = models.BooleanField(_("Tax resident"), default=True)
+    justificatifs_recus = models.BooleanField(_("Supporting documents received"), default=False)
+    justificatifs_le = models.DateField(_("Supporting documents received on"), null=True, blank=True)
+
+    categorie = models.ForeignKey(Categorie, models.PROTECT, null=True, blank=True,
+                                  verbose_name=_("Category"))
+    echelon = models.ForeignKey(Echelon, models.PROTECT, null=True, blank=True,
+                                verbose_name=_("Step (échelon)"))
+
+    history = HorillaAuditLog(related_name="history_set", bases=[HorillaAuditInfo])
+
+    class Meta:
+        verbose_name = _("JED record")
+        verbose_name_plural = _("JED records")
+
+    def __str__(self):
+        return str(self.employe)
+
+    @property
+    def cadre(self):
+        return bool(self.categorie and self.categorie.cadre)
+
+    def situation_regle(self):
+        return regles.Situation(self.situation, self.conjoint_sans_revenu, self.enfants_a_charge,
+                                self.resident, self.justificatifs_recus)
+
+    def clean(self):
+        self.numero_ipres = forme(self.numero_ipres)
+        self.numero_css = forme(self.numero_css)
+        erreurs = {}
+        if self.echelon_id and self.echelon.categorie_id != self.categorie_id:
+            erreurs["echelon"] = _("This step does not belong to the selected category.")
+        if self.justificatifs_le and not self.justificatifs_recus:
+            erreurs["justificatifs_le"] = _("A date is given but the documents are not marked as received.")
+        if erreurs:
+            raise ValidationError(erreurs)
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+
+class ContratSocle(models.Model):
+    contrat = models.OneToOneField("payroll.Contract", models.CASCADE, related_name="contrat_socle",
+                                   verbose_name=_("Contract"))
+    type_contrat = models.ForeignKey(TypeContrat, models.PROTECT, verbose_name=_("Contract type"))
+    fin_essai = models.DateField(_("End of probation"), null=True, blank=True)
+    contrat_precedent = models.OneToOneField("payroll.Contract", models.PROTECT, null=True, blank=True,
+                                             related_name="renouvele_par",
+                                             verbose_name=_("Previous contract"))
+    depose_inspection_le = models.DateField(_("Filed with the labour inspectorate on"), null=True, blank=True)
+
+    history = HorillaAuditLog(related_name="history_set", bases=[HorillaAuditInfo])
+
+    class Meta:
+        verbose_name = _("JED contract details")
+        verbose_name_plural = _("JED contract details")
+
+    def __str__(self):
+        return str(self.contrat)
+
+    def chaine(self):
+        """Contrats précédents, du plus récent au plus ancien."""
+        vus, precedents = {self.contrat_id}, []
+        courant = self.contrat_precedent
+        while courant is not None:
+            if courant.pk in vus:
+                raise ValidationError({"contrat_precedent": _("The chain of previous contracts loops.")})
+            vus.add(courant.pk)
+            precedents.append(courant)
+            suite = getattr(courant, "contrat_socle", None)
+            courant = suite.contrat_precedent if suite else None
+        return precedents
+
+    @property
+    def rang_renouvellement(self):
+        return len(self.chaine())
+
+    def clean(self):
+        erreurs = {}
+        if self.contrat_precedent_id:
+            if self.contrat_precedent_id == self.contrat_id:
+                erreurs["contrat_precedent"] = _("A contract cannot follow itself.")
+            elif self.contrat_precedent.employee_id_id != self.contrat.employee_id_id:
+                erreurs["contrat_precedent"] = _("The previous contract belongs to another employee.")
+            else:
+                try:
+                    self.chaine()
+                except ValidationError as erreur:
+                    erreurs.update(erreur.message_dict)
+        if self.fin_essai and self.fin_essai < self.contrat.contract_start_date:
+            erreurs["fin_essai"] = _("The probation ends before the contract starts.")
+        if erreurs:
+            raise ValidationError(erreurs)
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)

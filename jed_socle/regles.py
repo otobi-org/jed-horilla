@@ -58,7 +58,7 @@ class Limites:
     cdd_cumul_max_mois: int
     cdd_renouvellements_max: int
     alerte_echeance_jours: int
-    alerte_essai_jours: int
+    alerte_essai_jours: int | None
 
 
 @dataclass(frozen=True)
@@ -159,7 +159,8 @@ def _depasse(debut, fin, mois):
 def alertes_contrats(contrats, limites, aujourd_hui):
     """
     Échéance d'un CDD actif et fin d'essai dans le délai d'alerte (bornes
-    comprises) ; CDD actif sans date de fin ; CDD au-delà de la durée maximale ;
+    comprises ; sans délai d'essai fixé, aucune alerte d'essai) ; CDD actif sans
+    date de fin ; CDD au-delà de la durée maximale ;
     rang de renouvellement au-delà du maximum ; cumul des CDD d'un même agent
     au-delà du maximum, signalé sur son dernier CDD.
 
@@ -168,13 +169,14 @@ def alertes_contrats(contrats, limites, aujourd_hui):
     """
     alertes = []
     horizon_echeance = aujourd_hui + timedelta(days=limites.alerte_echeance_jours)
-    horizon_essai = aujourd_hui + timedelta(days=limites.alerte_essai_jours)
+    horizon_essai = (None if limites.alerte_essai_jours is None
+                     else aujourd_hui + timedelta(days=limites.alerte_essai_jours))
     cdd_par_agent = defaultdict(list)
 
     for c in contrats:
         if c.duree_limitee:
             cdd_par_agent[c.agent].append(c)
-        if c.actif and c.fin_essai and aujourd_hui <= c.fin_essai <= horizon_essai:
+        if horizon_essai and c.actif and c.fin_essai and aujourd_hui <= c.fin_essai <= horizon_essai:
             alertes.append(Alerte(FIN_ESSAI, c.agent, c.ident, c.fin_essai))
         if not c.duree_limitee:
             continue

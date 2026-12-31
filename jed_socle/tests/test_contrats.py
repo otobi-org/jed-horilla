@@ -91,6 +91,10 @@ class EssaiTests(SimpleTestCase):
         c = cdd(fin=date(2027, 12, 31), fin_essai=date(2027, 1, 30), duree_limitee=False)
         self.assertEqual(types(alertes_contrats([c], limites(), AUJOURD_HUI)), [(FIN_ESSAI, 1)])
 
+    def test_sans_delai_d_essai_fixe_aucune_alerte(self):
+        c = cdd(fin=None, fin_essai=AUJOURD_HUI, duree_limitee=False)
+        self.assertEqual(alertes_contrats([c], limites(alerte_essai_jours=None), AUJOURD_HUI), [])
+
     def test_fin_d_essai_hors_delai(self):
         c = cdd(fin=None, fin_essai=date(2027, 1, 31), duree_limitee=False)
         self.assertEqual(alertes_contrats([c], limites(), AUJOURD_HUI), [])
