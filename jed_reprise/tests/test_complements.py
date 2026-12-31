@@ -105,6 +105,29 @@ class NormaliserTests(SimpleTestCase):
                 self.assertNotIn(valeur, texte)
 
 
+class CorrectionsDeRelectureTests(SimpleTestCase):
+    def test_matricule_inconnu_cite_par_son_numero_de_ligne(self):
+        _, anomalies = normaliser(ligne(matricule="Alpha TEST 771234567"), references(), AUJOURD_HUI, rang=7)
+        self.assertEqual(anomalies, [("ligne 7", "matricule", "inconnu")])
+
+    def test_saisies_qui_faisaient_planter(self):
+        cas = [
+            ({"enfants": "²"}, ("enfants", "nombre entier attendu")),
+            ({"banque": "B" * 51, "compte": "1"}, ("banque", "trop long (50 caractères au plus)")),
+            ({"banque": "B", "compte": "1" * 51}, ("banque", "trop long (50 caractères au plus)")),
+            ({"adresse": "A" * 201}, ("adresse", "trop long (200 caractères au plus)")),
+        ]
+        for valeurs, attendu in cas:
+            with self.subTest(valeurs=valeurs):
+                valeurs_lues, anomalies = normaliser(ligne(**valeurs), references(), AUJOURD_HUI)
+                self.assertIn(attendu, [(c, m) for _b, c, m in anomalies])
+
+    def test_registre_sans_colonne_badge(self):
+        texte = "## 7. Compléments JED\n\n```csv\nMatricule,Date de naissance\nT-1,1980-03-12\n```\n"
+        with self.assertRaises(ValueError):
+            lire_registre_naissances(texte)
+
+
 class RegistreTests(SimpleTestCase):
     def test_dates_de_naissance_de_la_section_7(self):
         texte = (

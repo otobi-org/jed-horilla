@@ -52,6 +52,10 @@ FORMATS_DATE = ("%Y-%m-%d", "%d/%m/%Y")
 ENTREE_AU_PLUS_TOT = date(1960, 1, 1)
 AGE_MIN, AGE_MAX = 14, 80
 ENFANTS_MAX = 30
+# Longueurs des champs de Horilla (employee/models.py) : au-delà, l'enregistrement est refusé.
+LONGUEUR_BANQUE = 50
+LONGUEUR_ADRESSE = 200
+RANG = "_rang"  # numéro de ligne du classeur, ajouté à la lecture
 
 
 @dataclass
@@ -91,16 +95,24 @@ def age(naissance, au):
     return relativedelta(au, naissance).years
 
 
-def normaliser(ligne, refs, aujourd_hui):
+def designation(badge, refs, rang):
+    """Le matricule s'il existe dans Horilla ; sinon le numéro de ligne (la case peut contenir un nom)."""
+    if badge in refs.actifs or badge in refs.inactifs:
+        return badge
+    return f"ligne {rang}" if rang is not None else "(matricule inconnu)"
+
+
+def normaliser(ligne, refs, aujourd_hui, rang=None):
     """
     Rend (valeurs, anomalies) pour une ligne du classeur. Seules les cases
     remplies et correctes donnent une valeur.
     """
     badge = texte(ligne.get(CLE))
+    rang = ligne.get(RANG, rang)
     anomalies = []
 
     def anomalie(champ, motif):
-        anomalies.append((badge, champ, motif))
+        anomalies.append((designation(badge, refs, rang), champ, motif))
 
     if badge in refs.inactifs:
         anomalie("matricule", "agent inactif")
@@ -156,7 +168,9 @@ def normaliser(ligne, refs, aujourd_hui):
             anomalie("poste", "poste inconnu dans le département de l'agent")
 
     adresse = texte(cases["adresse"])
-    if adresse:
+    if len(adresse) > LONGUEUR_ADRESSE:
+        anomalie("adresse", f"trop long ({LONGUEUR_ADRESSE} caractères au plus)")
+    elif adresse:
         valeurs["adresse"] = adresse
 
     situation = texte(cases["situation"])
@@ -168,7 +182,7 @@ def normaliser(ligne, refs, aujourd_hui):
 
     enfants = texte(cases["enfants"])
     if enfants:
-        if not enfants.isdigit():
+        if not (enfants.isascii() and enfants.isdecimal()):
             anomalie("enfants", "nombre entier attendu")
         elif int(enfants) > ENFANTS_MAX:
             anomalie("enfants", "hors de 0 à 30")
@@ -181,7 +195,9 @@ def normaliser(ligne, refs, aujourd_hui):
         "account_number": texte(cases["compte"]),
         "any_other_code1": texte(cases["code_banque"]),
     }
-    if any(banque.values()):
+    if any(len(v) > LONGUEUR_BANQUE for v in banque.values()):
+        anomalie("banque", f"trop long ({LONGUEUR_BANQUE} caractères au plus)")
+    elif any(banque.values()):
         if not banque["bank_name"] and banque["account_number"]:
             anomalie("banque", "numéro de compte sans nom de banque")
         elif banque["bank_name"] and not banque["account_number"]:
@@ -203,20 +219,30 @@ def lire_classeur(chemin):
         raise ValueError("feuille « Agents » absente du classeur")
     lignes = classeur["Agents"].iter_rows(values_only=True)
     entetes = [texte(valeur) for valeur in next(lignes, [])]
-    if CLE not in entetes:
-        raise ValueError("colonne « Matricule » absente de la feuille « Agents »")
+    remplis = [e for e in entetes if e]
+    doubles = sorted({e for e in remplis if remplis.count(e) > 1})
+    if doubles:
+        raise ValueError("colonnes en double dans la feuille « Agents » : " + ", ".join(doubles))
+    absentes = [c for c in [CLE, *COLONNES.values()] if c not in entetes]
+    if absentes:
+        raise ValueError("colonnes absentes ou renommées dans la feuille « Agents » : " + ", ".join(absentes))
     resultat = []
-    for valeurs in lignes:
+    for rang, valeurs in enumerate(lignes, start=2):
         if not any(texte(v) for v in valeurs):
             continue
-        resultat.append(dict(zip(entetes, valeurs)))
+        ligne = dict(zip(entetes, valeurs))
+        ligne[RANG] = rang
+        resultat.append(ligne)
     classeur.close()
     return resultat
 
 
 def lire_registre_naissances(texte_registre):
     """Dates de naissance de la section 7 du fichier de reprise du registre."""
+    lignes = lire_section(texte_registre, "7")
+    if lignes and not {"Badge ID", "Date de naissance"} <= set(lignes[0]):
+        raise ValueError("section 7 du registre sans colonne « Badge ID » ou « Date de naissance »")
     return [
-        {CLE: ligne["Badge ID"], COLONNES["date_naissance"]: ligne.get("Date de naissance", "")}
-        for ligne in lire_section(texte_registre, "7")
+        {CLE: ligne["Badge ID"], COLONNES["date_naissance"]: ligne["Date de naissance"]}
+        for ligne in lignes
     ]

@@ -54,6 +54,31 @@ Lit le classeur rempli, ou la section 7 du fichier de registre (`--registre`, da
 - Une anomalie annule tout l'import réel ; l'essai à blanc liste tout.
 - Tout se fait en une transaction. Les totaux de contrôle (lignes lues, champs remplis, inchangés, écarts) sont relus dans la base après écriture.
 
+### Effets de bord de Horilla neutralisés
+
+- Enregistrer la situation professionnelle d'un agent sans contrat fait créer à Horilla un contrat à salaire 0 (`payroll/signals.py`). `Contract.save` recopie ensuite ce salaire dans la situation et laisse des lignes d'historique. Pendant l'import, et dans le seul processus de la commande, ce récepteur est débranché, puis rebranché. Le cœur de Horilla n'est pas modifié.
+- Si un contrat apparaît malgré tout pour un agent du fichier pendant l'import, par exemple une saisie dans l'interface, l'import est annulé. Ce contrat n'est pas supprimé.
+- Quand le poste change, un rôle rattaché à un autre poste est retiré.
+
+### Autres contrôles (relecture du 31 décembre 2026)
+
+- Toutes les colonnes du modèle doivent être présentes, sans doublon ; sinon, le classeur est refusé.
+- Un matricule inconnu est cité par son numéro de ligne : la case peut contenir un nom.
+- Contrôle des longueurs : 50 caractères pour la banque, 200 pour l'adresse.
+- Numéro de compte unique, dans le fichier et dans Horilla.
+- La date de naissance est comparée à la date d'entrée déjà dans Horilla.
+- Pas de cycle entre responsables.
+- Coordonnées bancaires, sous-champ par sous-champ : un sous-champ vide est complété, un sous-champ différent est un écart.
+- Une erreur d'enregistrement de Horilla devient une anomalie : elle est nommée par son champ, jamais par sa valeur.
+- Le modèle refuse d'écrire dans tout dépôt git. Il est créé avec les droits 600.
+
+### Limites connues
+
+- Avec `--champs`, une anomalie sur un autre champ bloque quand même l'import.
+- « Célibataire » est traité comme absent : une saisie volontaire de « célibataire » dans l'interface depuis le 2 décembre serait remplacée sans être signalée. Au 31 décembre 2026, aucun agent n'a une autre valeur. L'historique permettrait de retrouver une saisie.
+- Une date écrite JJ/MM/AAAA dans une cellule qui a perdu le format texte peut être lue à l'envers par un tableur réglé à l'américaine. Préférer AAAA-MM-JJ.
+- Lancer l'import réel hors des heures de travail.
+
 ## Après l'import
 
 - Relancer `jed_conges_attribution` : les agents sans date d'entrée n'ont pas reçu la permission familiale ni le reliquat antérieur à 2027, deux types qui exigent cette date. La commande ne crée que ce qui manque.

@@ -183,3 +183,19 @@ Relecture (jed-relecteur) : un bloquant, le lien `venv` versionné, retiré de l
 Constaté à côté : toutes les 4 heures, une tâche planifiée de Horilla réenregistre 104 situations professionnelles (104 lignes d'historique sans utilisateur à chaque passage). Antérieur à cette branche ; à identifier.
 Questions (chef de projet) : veuvage absent des situations de Horilla ; âge minimum de 14 ans à confirmer au regard du droit du travail.
 Pour : Claude (corrections), puis jed-relecteur.
+
+### 2026-12-31 — Claude (session principale) — complétude : corrections de la relecture
+Fait : les neuf points de la relecture sont traités, chacun avec son test.
+- C1 : un matricule inconnu est cité par son numéro de ligne.
+- C2 : les coordonnées bancaires sont décidées sous-champ par sous-champ.
+- C3 : un en-tête absent, renommé ou en double fait refuser le classeur.
+- C4 : longueurs, numéro de compte en double (fichier et base), « ² », registre sans colonne, erreurs de Horilla changées en anomalies.
+- C5 : refus de tout dépôt git ; test des droits 600.
+- C6 : test d'un contrat préexistant.
+- C7 : le récepteur de paie qui crée les contrats automatiques est débranché pendant l'import, dans le seul processus de la commande. Plus de contrat, d'historique ni de salaire touchés. Un contrat apparu pendant l'import annule tout, sans suppression.
+- C8 : le rôle d'un autre poste est retiré ; le poste est comparé par identifiant.
+- C9 : validation de liste sans « = » et bloquante.
+- Remarques traitées : date de naissance comparée à la date d'entrée en base, cycles de responsables, sous-champs bancaires vides enregistrés en NULL ; limites écrites dans le plan.
+
+Vérifié : 85 tests verts sous PostgreSQL. Essai à blanc sur la base en service avec le modèle non rempli : tout « inchangé » (104 dates d'entrée, 123 responsables, 179 postes, 99 naissances, 120 adresses), 0 écart, 0 anomalie, contrats inchangés (105).
+Pour : jed-relecteur.

@@ -169,7 +169,7 @@ class ComplementsTests(TestCase):
         with self.assertRaises(CommandError) as erreur:
             self.importer()
         self.assertIsNone(self.info("T-P-003").date_joining)
-        self.assertIn("T-V-001 enfants", str(erreur.exception) + "")
+        self.assertIn("T-V-001 enfants", str(erreur.exception))
 
     def test_essai_a_blanc_liste_les_anomalies_sans_valeur(self):
         self.modele()
@@ -225,3 +225,147 @@ class ComplementsTests(TestCase):
         self.importer()
         self.assertEqual(self.info("T-P-003").date_joining, date(2018, 9, 1))
         self.assertEqual(Contract.objects.entire().count(), avant)
+
+
+class CorrectionsDeRelectureTests(ComplementsTests):
+    """Points C1 à C9 et remarques de la relecture du 31 décembre 2026."""
+
+    def test_c1_matricule_inconnu_sans_sa_valeur(self):
+        self.modele()
+        classeur = openpyxl.load_workbook(self.classeur)
+        feuille = classeur["Agents"]
+        feuille.cell(2, 1).value = "Golf HOTEL 770000000"
+        classeur.save(self.classeur)
+        sortie = self.importer("--simuler")
+        self.assertIn("ligne 2 matricule : inconnu", sortie)
+        self.assertNotIn("Golf", sortie)
+        self.assertNotIn("770000000", sortie)
+
+    def test_c2_agence_ajoutee_a_une_banque_existante(self):
+        agent = self.agent("T-P-001")
+        EmployeeBankDetails.objects.create(employee_id=agent, bank_name="Banque A", account_number="1",
+                                           any_other_code1="")
+        self.modele()
+        self.remplir({"T-P-001": {"agence": "Agence Nord"}})
+        sortie = self.importer()
+        fiche = EmployeeBankDetails.objects.get(employee_id=agent)
+        self.assertEqual((fiche.bank_name, fiche.account_number, fiche.branch), ("Banque A", "1", "Agence Nord"))
+        self.assertIn("banque : 1 complété(s), 0 inchangé(s), 0 écart(s)", sortie)
+
+    def test_c3_colonne_renommee_refusee(self):
+        self.modele()
+        classeur = openpyxl.load_workbook(self.classeur)
+        feuille = classeur["Agents"]
+        entetes = [c.value for c in feuille[1]]
+        feuille.cell(1, entetes.index(COLONNES["date_entree"]) + 1).value = "Date d'entree"
+        classeur.save(self.classeur)
+        with self.assertRaises(CommandError) as erreur:
+            self.importer("--simuler")
+        self.assertIn("Date d'entrée", str(erreur.exception))
+
+    def test_c3_colonne_en_double_refusee(self):
+        self.modele()
+        classeur = openpyxl.load_workbook(self.classeur)
+        feuille = classeur["Agents"]
+        feuille.cell(1, feuille.max_column + 1).value = COLONNES["adresse"]
+        classeur.save(self.classeur)
+        with self.assertRaises(CommandError):
+            self.importer("--simuler")
+
+    def test_c4_banque_trop_longue_et_rib_en_double_sont_des_anomalies(self):
+        EmployeeBankDetails.objects.create(employee_id=self.agent("T-P-001"), bank_name="Banque A",
+                                           account_number="RIB-1", any_other_code1="")
+        self.modele()
+        self.remplir({
+            "T-P-002": {"banque": "B" * 60, "compte": "RIB-2"},
+            "T-P-003": {"banque": "Banque A", "compte": "RIB-1"},
+            "T-V-001": {"banque": "Banque A", "compte": "RIB-9"},
+            "T-V-002": {"banque": "Banque A", "compte": "RIB-9"},
+        })
+        sortie = self.importer("--simuler")
+        self.assertIn("T-P-002 banque : trop long (50 caractères au plus)", sortie)
+        self.assertIn("T-P-003 banque : numéro de compte déjà enregistré pour un autre agent", sortie)
+        self.assertIn("T-V-002 banque : numéro de compte en double dans le fichier", sortie)
+        self.assertNotIn("RIB-", sortie)
+
+    def test_c5_refuse_un_dossier_d_un_depot_git_et_ecrit_en_600(self):
+        import stat
+        import subprocess
+
+        depot = self.dossier / "autre-depot"
+        depot.mkdir()
+        subprocess.run(["git", "init", "-q", str(depot)], check=True)
+        with self.assertRaises(CommandError):
+            call_command("jed_reprise_modele", "--sortie", str(depot / "x.xlsx"), stdout=StringIO())
+        self.modele()
+        self.assertEqual(stat.S_IMODE(self.classeur.stat().st_mode), 0o600)
+
+    def test_c6_un_contrat_preexistant_est_garde(self):
+        from payroll.models.models import Contract
+
+        agent = self.agent("T-P-003")
+        contrat = Contract.objects.create(contract_name="Contrat fictif", employee_id=agent,
+                                          contract_start_date=date(2020, 1, 1), wage=1000,
+                                          contract_status="active")
+        self.modele()
+        self.remplir({"T-P-003": {"date_entree": "2018-09-01"}, "T-V-002": {"responsable": "T-P-002"}})
+        self.importer()
+        self.assertTrue(Contract.objects.entire().filter(pk=contrat.pk).exists())
+        self.assertEqual(Contract.objects.entire().count(), 1)
+
+    def test_c7_aucun_historique_de_contrat_ni_salaire_modifie(self):
+        from payroll.models.models import Contract
+
+        EmployeeWorkInformation.objects.filter(employee_id__badge_id="T-P-003").update(basic_salary=None)
+        historique = Contract.history.model.objects.count()
+        self.modele()
+        self.remplir({"T-P-003": {"date_entree": "2018-09-01"}})
+        sortie = self.importer()
+        self.assertIsNone(self.info("T-P-003").basic_salary)
+        self.assertEqual(Contract.history.model.objects.count(), historique)
+        self.assertNotIn("Contrats de paie créés", sortie)
+
+    def test_c8_remplacer_le_poste_retire_un_role_d_un_autre_poste(self):
+        self.assertEqual(self.info("T-P-003").job_role_id.job_role, "Soudure")
+        self.modele()
+        self.remplir({"T-P-003": {"poste": "Chef d'atelier"}})
+        self.importer("--remplacer", "poste")
+        info = self.info("T-P-003")
+        self.assertEqual(info.job_position_id.job_position, "Chef d'atelier")
+        self.assertIsNone(info.job_role_id)
+
+    def test_c9_validation_de_liste_bien_formee_et_bloquante(self):
+        self.modele()
+        feuille = openpyxl.load_workbook(self.classeur)["Agents"]
+        validations = feuille.data_validations.dataValidation
+        self.assertEqual(len(validations), 1)
+        self.assertFalse(validations[0].formula1.startswith("="))
+        self.assertTrue(validations[0].showErrorMessage)
+
+    def test_naissance_comparee_a_la_date_d_entree_deja_en_base(self):
+        self.modele()  # T-P-002 est entré le 2015-06-01
+        self.remplir({"T-P-002": {"date_naissance": "2005-01-01"}})
+        sortie = self.importer("--simuler")
+        self.assertIn("T-P-002 date_naissance : moins de 14 ans à la date d'entrée", sortie)
+
+    def test_cycle_de_responsables(self):
+        self.modele()  # T-P-002 a pour responsable T-P-001
+        self.remplir({"T-P-001": {"responsable": "T-P-002"}})
+        sortie = self.importer("--simuler")
+        self.assertIn("T-P-001 responsable : cycle de responsables", sortie)
+
+    def test_banque_creee_sans_agence_reste_vide(self):
+        self.modele()
+        self.remplir({"T-V-002": {"banque": "Banque Fictive", "compte": "SN-1"}})
+        self.importer()
+        fiche = EmployeeBankDetails.objects.get(employee_id__badge_id="T-V-002")
+        self.assertIsNone(fiche.branch)
+
+    def test_le_signal_de_paie_est_rebranche_apres_la_commande(self):
+        from payroll.models.models import Contract
+
+        self.modele()
+        self.importer("--simuler")
+        info = self.info("T-V-002")
+        info.save()  # Horilla doit de nouveau créer le contrat automatique
+        self.assertTrue(Contract.objects.entire().filter(employee_id__badge_id="T-V-002").exists())

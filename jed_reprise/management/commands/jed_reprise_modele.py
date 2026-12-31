@@ -8,6 +8,7 @@ La sortie ne donne que des totaux : aucun nom, aucune valeur.
 """
 
 import os
+import subprocess
 from pathlib import Path
 
 from django.conf import settings
@@ -15,6 +16,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 from employee.models import Employee, EmployeeBankDetails
 from jed_fiches_poste.models import tout
+from jed_reprise.lecture import FichierRepriseInvalide
 from jed_reprise.complements import (
     CHAMPS,
     CLE,
@@ -42,12 +44,18 @@ MODE_D_EMPLOI = [
 
 
 def dans_le_depot(chemin):
-    depot = Path(settings.BASE_DIR).resolve()
+    """Vrai si le chemin est dans le dépôt de Horilla ou dans n'importe quel dépôt git (worktrees compris)."""
+    cible = Path(chemin).resolve()
     try:
-        Path(chemin).resolve().relative_to(depot)
+        cible.relative_to(Path(settings.BASE_DIR).resolve())
         return True
     except ValueError:
-        return False
+        pass
+    resultat = subprocess.run(
+        ["git", "-C", str(cible.parent), "rev-parse", "--is-inside-work-tree"],
+        capture_output=True, text=True,
+    )
+    return resultat.returncode == 0
 
 
 def valeurs_actuelles(agent, banques):
@@ -91,12 +99,15 @@ class Command(BaseCommand):
 
         naissances = {}
         if options["registre"]:
-            texte_registre = Path(options["registre"]).read_text(encoding="utf-8")
-            naissances = {
-                ligne[CLE]: ligne[COLONNES["date_naissance"]]
-                for ligne in lire_registre_naissances(texte_registre)
-                if ligne[COLONNES["date_naissance"]]
-            }
+            try:
+                texte_registre = Path(options["registre"]).read_text(encoding="utf-8")
+                naissances = {
+                    ligne[CLE]: ligne[COLONNES["date_naissance"]]
+                    for ligne in lire_registre_naissances(texte_registre)
+                    if ligne[COLONNES["date_naissance"]]
+                }
+            except (OSError, ValueError, FichierRepriseInvalide) as erreur:
+                raise CommandError(f"Registre illisible : {erreur}") from None
 
         agents = (
             tout(Employee).filter(is_active=True)
@@ -158,7 +169,11 @@ class Command(BaseCommand):
                 situations[rang] if rang < len(situations) else "",
                 *(postes[rang] if rang < len(postes) else ("", "")),
             ])
-        validation = DataValidation(type="list", formula1=f"=Listes!$A$2:$A${len(situations) + 1}", allow_blank=True)
+        validation = DataValidation(
+            type="list", formula1=f"Listes!$A$2:$A${len(situations) + 1}", allow_blank=True,
+            showErrorMessage=True, errorTitle="Valeur hors liste",
+            error="Choisir une situation de la feuille Listes.",
+        )
         lettre = openpyxl.utils.get_column_letter(entetes.index(COLONNES["situation"]) + 1)
         validation.add(f"{lettre}2:{lettre}{max(feuille.max_row, 2) + 200}")
         feuille.add_data_validation(validation)
