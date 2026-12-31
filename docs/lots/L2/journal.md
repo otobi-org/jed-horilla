@@ -175,3 +175,48 @@ Reste :
 - questions 2 à 4 de l'entrée précédente, toujours ouvertes.
 
 Pour : le chef de projet, puis les RH.
+
+### 2026-12-31 — Claude (session principale) — complétude des dossiers : modèle et dates de naissance
+Fait : `jed_reprise` porté sur Horilla 2.5.0 (branché par jed_config) ; commandes `jed_reprise_modele` et `jed_reprise_complements` (plan : `plan-reprise-complements.md`). Modèle écrit hors du dépôt pour les RH (184 agents ; 99 dates de naissance pré-remplies depuis le registre). Avec l'accord du chef de projet, après une sauvegarde (horilla-20261231-134756) : import des dates de naissance du registre — 99 complétées, 0 écart, 0 anomalie ; relu dans la base : 99 dates, âges de 23 à 75 ans, contrats inchangés (105).
+Vérifié : 53 tests verts sous PostgreSQL ; essai à blanc puis import réel, mêmes chiffres.
+Relecture (jed-relecteur) : un bloquant, le lien `venv` versionné, retiré de l'historique de la branche (`venv` et `*.xlsx` ajoutés au .gitignore). Restent à corriger avant la fusion et avant l'import du classeur des RH : C1 matricule inconnu cité tel quel ; C2 sous-champs bancaires ; C3 colonnes renommées ignorées ; C4 erreurs de validation non rattrapées (longueurs, RIB en double, « ² ») ; C5 refus d'écrire dans un dépôt limité au répertoire courant ; C6 test des contrats préexistants ; C7 historiques fantômes des contrats créés puis supprimés, salaire de base vide ; C8 rôle incohérent après --remplacer poste ; C9 validation de liste du classeur. Le chemin --registre (dates de naissance) n'est touché par aucun de ces points.
+Constaté à côté : toutes les 4 heures, une tâche planifiée de Horilla réenregistre 104 situations professionnelles (104 lignes d'historique sans utilisateur à chaque passage). Antérieur à cette branche ; à identifier.
+Questions (chef de projet) : veuvage absent des situations de Horilla ; âge minimum de 14 ans à confirmer au regard du droit du travail.
+Pour : Claude (corrections), puis jed-relecteur.
+
+### 2026-12-31 — Claude (session principale) — complétude : corrections de la relecture
+Fait : les neuf points de la relecture sont traités, chacun avec son test.
+- C1 : un matricule inconnu est cité par son numéro de ligne.
+- C2 : les coordonnées bancaires sont décidées sous-champ par sous-champ.
+- C3 : un en-tête absent, renommé ou en double fait refuser le classeur.
+- C4 : longueurs, numéro de compte en double (fichier et base), « ² », registre sans colonne, erreurs de Horilla changées en anomalies.
+- C5 : refus de tout dépôt git ; test des droits 600.
+- C6 : test d'un contrat préexistant.
+- C7 : le récepteur de paie qui crée les contrats automatiques est débranché pendant l'import, dans le seul processus de la commande. Plus de contrat, d'historique ni de salaire touchés. Un contrat apparu pendant l'import annule tout, sans suppression.
+- C8 : le rôle d'un autre poste est retiré ; le poste est comparé par identifiant.
+- C9 : validation de liste sans « = » et bloquante.
+- Remarques traitées : date de naissance comparée à la date d'entrée en base, cycles de responsables, sous-champs bancaires vides enregistrés en NULL ; limites écrites dans le plan.
+
+Vérifié : 85 tests verts sous PostgreSQL. Essai à blanc sur la base en service avec le modèle non rempli : tout « inchangé » (104 dates d'entrée, 123 responsables, 179 postes, 99 naissances, 120 adresses), 0 écart, 0 anomalie, contrats inchangés (105).
+Pour : jed-relecteur.
+
+### 2026-12-31 — Claude (session principale) — complétude : relecture des corrections
+Fait : la relecture des corrections (a57c43a9a) ne relève aucun bloquant ; ses trois points à corriger sont traités, chacun avec son test.
+- AC1 : un refus de Horilla devient bien une anomalie ; le bilan et les écritures de l'agent sont retirés.
+- AC2 : décision du chef de projet — si la banque ou le compte change sous --remplacer banque, la fiche bancaire est réécrite entièrement d'après le fichier.
+- AC3 : naissance et entrée sont comparées telles qu'elles seront en base après l'import.
+- Remarques traitées : tests du rebranchement après annulation et du filet de sécurité ; MultipleObjectsReturned rattrapé ; numéros de compte comparés sans espaces ni casse ; situation sans agent ignorée. Les autres limites sont écrites dans le plan.
+Vérifié : jed_reprise vert sous PostgreSQL (106 exécutions, dont des tests hérités rejoués par les classes filles) ; nouvel essai à blanc sur la base en service avec le modèle non rempli : 0 écart, 0 anomalie.
+Pour : jed-relecteur.
+
+### 2026-12-31 — Claude (session principale) — complétude : quatrième relecture
+Fait : aucun bloquant ; les deux points à corriger sont traités, avec leurs tests.
+- AC3-bis : le contrôle d'âge ligne par ligne est retiré de normaliser() ; il ne se fait plus que dans la commande, avec les valeurs qui seront en base. Le cas du test pur est déplacé dans un test de commande.
+- AC2-bis : le numéro de compte est comparé sans espaces ni casse aussi pour décider d'un écart ou d'un remplacement.
+- Mineurs : motif distinct pour une incohérence déjà présente dans Horilla ; classes de tests sans double exécution ; limites écrites dans le plan.
+Vérifié : 80 tests verts sous PostgreSQL, chacun exécuté une fois. Essai à blanc sur la base en service, modèle non rempli : 0 écart, 0 anomalie.
+
+### 2026-12-31 — jed-relecteur, puis Claude (session principale) — complétude : relecture finale
+Fait : relecture de 7a3b22e64 sans bloquant ni point à corriger. Mineur Mi1 traité : l'assertion du cas « entrée et naissance nouvelles incohérentes » fixe la donnée accusée (date_naissance).
+Vérifié : 80 tests verts sous PostgreSQL.
+Pour : fusion dans jedhr-20.

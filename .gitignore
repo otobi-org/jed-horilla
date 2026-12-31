@@ -165,3 +165,7 @@ perm_baseline*.json
 
 # Installation-intelligence scheduler lock (created at runtime)
 .horilla-telemetry/
+
+# Liens locaux du poste (worktrees) et classeurs de données réelles : jamais dans le dépôt.
+venv
+*.xlsx
