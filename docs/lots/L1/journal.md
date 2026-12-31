@@ -20,3 +20,8 @@ Fait : procédure de restauration — l'étape 2 enchaîne ses commandes (`&&`) 
 Vérifié : 45 tests verts (JED_TESTS_COMPLETS=1, aucun sauté). Étape 2 et retour arrière rejoués sur des bases jetables (noms substitués) dans trois cas : échec de createdb, dump abîmé, reste d'une restauration précédente ; la base témoin « en service » est intacte ou remise dans les trois cas. La sauvegarde et l'essai réels du commit précédent ont été faits sur horilla_db (lecture seule) et la base jetable jed_essai_restauration.
 Reste : copie hors machine (stockage Azure, jeton, clé publique), alerte par courriel, durée de conservation hors machine.
 Pour : jed-relecteur, puis fusion.
+
+### 2026-12-31 — Claude (session principale) — sauvegardes, suite de la quatrième relecture
+Fait : la relecture du commit 544815178 ne relève aucun bloquant ; ses deux points à corriger sont traités. Procédure : marques `RENOMMEE` et `MEDIA_DEPLACE` remises à zéro (bloc 0, blocs 2 et 4) et exigées par le retour arrière ; message témoin « PAS DE RESTE BASE » ; conduite à tenir si le terminal est perdu ; `compilemessages` et `collectstatic` après un retour au code d'avant. Code : une sauvegarde arrêtée pendant l'attente du verrou est notée ; le test de la date rapporte les erreurs de son fil.
+Vérifié : 46 tests verts (JED_TESTS_COMPLETS=1). Blocs de la procédure rejoués sur bases et dossiers jetables : cas E (marque héritée et reste de base) et M3 (reste media et marque héritée) — le retour arrière refuse, base et media « en service » intacts ; cas M1 (étape 4 puis retour) — media d'avant remis.
+Reste : copie hors machine (stockage Azure, jeton, clé publique), alerte par courriel, durée de conservation hors machine.
