@@ -9,25 +9,43 @@ Lot L1, exigence TR-06. Outil : `scripts/exploitation/jed_sauvegarde.py` (Python
 | Chaque nuit à 2 h 30 | `jed-sauvegarde.timer` | Sauvegarde dans `/home/ongadmin/sauvegardes/quotidiennes/horilla-AAAAMMJJ-HHMMSS/`, copie chiffrée hors machine, suppression des sauvegardes de plus de 30 jours |
 | Le 1er du mois à 4 h | `jed-restauration-essai.timer` | Restaure la dernière sauvegarde dans une base jetable, compare le nombre de lignes de chaque table, supprime la base |
 
-Les deux minuteurs sont `Persistent` : une échéance manquée machine éteinte est rattrapée au démarrage. L'heure du serveur est UTC, qui est l'heure de Dakar.
+Les minuteurs sont `Persistent` : une échéance manquée machine éteinte est rattrapée au démarrage. Chaque unité est arrêtée au bout de 3 heures ; `pg_dump` abandonne s'il attend un verrou plus de 30 minutes (`ATTENTE_VERROU`). L'heure du serveur est UTC, qui est l'heure de Dakar.
 
-Une sauvegarde contient : `horilla_db.dump` (pg_dump, format personnalisé), `media.tar.gz`, `env` (copie de `.env` : secrets compris, droits 600), `comptes.tsv` (lignes par table, lues dans le dump lui-même), `version.txt` (commit et branche servis), `SHA256SUMS`. Elle est écrite sous un nom provisoire, puis renommée : un dossier `horilla-…` est toujours complet. Les sauvegardes manuelles d'autres noms (`avant-…`) ne sont jamais supprimées par la rotation.
+Une sauvegarde contient : `horilla_db.dump` (pg_dump, format personnalisé), `media.tar.gz`, `env` (copie de `.env` : secrets compris), `comptes.tsv` (lignes par table, lues dans le dump lui-même), `version.txt` (commit, branche, nombre de fichiers modifiés non validés dans le répertoire servi), `SHA256SUMS`. Dossier en 700, fichiers en 600.
+
+- Une sauvegarde est écrite sous un nom provisoire puis renommée : un dossier `horilla-…` est toujours complet. Les restes d'une sauvegarde interrompue sont supprimés au passage suivant.
+- La rotation ne supprime jamais la sauvegarde la plus récente, ni la dernière dont l'essai de restauration a réussi, ni les sauvegardes manuelles d'autres noms (`avant-…`).
+- Le mot de passe de la base ne passe jamais par la ligne de commande (visible de tous les comptes de la machine) : il est donné aux outils de PostgreSQL par un fichier `.pgpass` temporaire, en 600.
+- L'essai de restauration utilise `sudo -n -u postgres` pour créer et supprimer la base jetable : l'utilisateur `ongadmin` doit garder ce droit.
 
 ## Configuration
 
 Fichier `/home/ongadmin/.config/jed-sauvegarde/config`, droits 600, hors du dépôt. Modèle commenté : `scripts/exploitation/jed-sauvegarde.conf.exemple`.
+
+```bash
+install -d -m 700 /home/ongadmin/.config/jed-sauvegarde
+install -m 600 /home/ongadmin/jed-horilla/scripts/exploitation/jed-sauvegarde.conf.exemple /home/ongadmin/.config/jed-sauvegarde/config
+```
+
+## Installer ou mettre à jour les unités
+
+```bash
+sudo cp /home/ongadmin/jed-horilla/scripts/exploitation/systemd/jed-*.service /home/ongadmin/jed-horilla/scripts/exploitation/systemd/jed-*.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now jed-sauvegarde.timer jed-restauration-essai.timer
+```
 
 ## Vérifier
 
 ```bash
 J=/home/ongadmin/jed-horilla/scripts/exploitation/jed_sauvegarde.py
 C=/home/ongadmin/.config/jed-sauvegarde/config
-python3 $J --config $C etat                     # code 0 : sauvegarde de moins de 26 h, envoyée hors machine
-systemctl list-timers 'jed-*'                     # prochaines échéances
-journalctl -u jed-sauvegarde -u jed-restauration-essai --since -2d
+python3 $J --config $C etat
+systemctl list-timers 'jed-*'
+journalctl -u jed-sauvegarde -u jed-restauration-essai --since -35d
 ```
 
-`etat` lit `/home/ongadmin/sauvegardes/quotidiennes/etat.json` : dernière sauvegarde et dernier essai de restauration.
+`etat` lit `/home/ongadmin/sauvegardes/quotidiennes/etat.json` et répond par le code 0 seulement si : la dernière sauvegarde a moins de 26 heures et a été envoyée hors machine ; aucune tentative n'a échoué depuis ; le dernier essai de restauration a réussi il y a moins de 35 jours. Sinon il liste les problèmes, puis le contenu de l'état.
 
 ## Lancer à la main
 
@@ -36,6 +54,8 @@ python3 $J --config $C sauvegarder
 python3 $J --config $C essayer-restauration                     # la plus récente
 python3 $J --config $C essayer-restauration --sauvegarde DOSSIER  # une autre
 ```
+
+Code de retour 1 en cas d'échec ou d'écart ; l'échec est aussi noté dans l'état.
 
 ## Mettre en place la copie hors machine (une fois)
 
@@ -65,9 +85,9 @@ Dans le portail Azure :
 
 1. Créer un compte de stockage dans un autre groupe de ressources que la machine, si possible dans une autre région ; redondance LRS suffisante ; accès public aux blobs désactivé.
 2. Créer un conteneur privé, par exemple `sauvegardes-horilla`.
-3. Activer la suppression réversible des blobs (soft delete) et, si possible, une règle d'immuabilité de durée limitée : un jeton volé ne peut alors ni effacer ni écraser les copies.
+3. Activer la suppression réversible des blobs (soft delete) et, si possible, une règle d'immuabilité de durée limitée. Tant que ces protections ne sont pas actives, un jeton volé peut nuire aux copies.
 4. Règle de cycle de vie : supprimer les blobs de plus de N jours (durée à fixer par le chef de projet ; 90 jours proposés).
-5. Créer un jeton SAS **sur le conteneur**, droits **Création et Écriture seulement** (ni lecture, ni liste, ni suppression), HTTPS seul, expiration à un an ; noter la date d'expiration au calendrier.
+5. Créer un jeton SAS **sur le conteneur**, avec le seul droit **Création** (pas Écriture, qui permettrait d'écraser une copie existante ; ni lecture, ni liste, ni suppression), HTTPS seul, expiration à un an ; noter la date d'expiration au calendrier. Le droit Création seul n'a pas encore été essayé sur Azure : si le premier envoi est refusé (code 403), ajouter Écriture et le noter dans la décision.
 6. Écrire l'adresse du conteneur avec son jeton dans un fichier du serveur, sans la faire passer par une conversation :
 
 ```bash
@@ -75,38 +95,63 @@ install -m 600 /dev/null /home/ongadmin/.config/jed-sauvegarde/azure-sas
 nano /home/ongadmin/.config/jed-sauvegarde/azure-sas   # une ligne : https://<compte>.blob.core.windows.net/<conteneur>?sv=...&sig=...
 ```
 
-Puis `FICHIER_SAS=/home/ongadmin/.config/jed-sauvegarde/azure-sas` dans la configuration, et une sauvegarde à la main pour vérifier : elle doit finir par « hors machine : envoyée ».
+Puis `FICHIER_SAS=/home/ongadmin/.config/jed-sauvegarde/azure-sas` dans la configuration, et une sauvegarde à la main : elle doit finir par « hors machine : envoyée ». Vérifier dans le portail que le blob est arrivé.
 
 ## Restaurer pour de bon
 
-Seulement sur décision du chef de projet : tout ce qui a été saisi depuis la sauvegarde est perdu. Faire d'abord une sauvegarde de l'état présent, même abîmé.
+Seulement sur décision du chef de projet : tout ce qui a été saisi depuis la sauvegarde est perdu. Faire d'abord une sauvegarde de l'état présent, même abîmé (`sauvegarder` à la main).
 
-Depuis une sauvegarde du serveur `S=/home/ongadmin/sauvegardes/quotidiennes/horilla-…` :
+Le chef de projet tranche aussi le code à servir : **le code d'aujourd'hui** (cas normal : on garde `jedhr-20` et on lance `migrate`, qui applique les migrations postérieures à la sauvegarde) ou **le code de la date de la sauvegarde** (si le code d'aujourd'hui est en cause ; commit dans `version.txt`, puis retour à `jedhr-20` plus tard, avec `migrate`). Si `version.txt` indique des fichiers modifiés non validés, le code servi ce jour-là n'est pas exactement ce commit.
+
+Depuis une sauvegarde du serveur :
 
 ```bash
+set -e
+S=/home/ongadmin/sauvegardes/quotidiennes/horilla-AAAAMMJJ-HHMMSS
 cd /home/ongadmin/jed-horilla
-(cd $S && sha256sum -c SHA256SUMS)
-sudo systemctl stop horilla-web horilla-scheduler
-git switch --detach "$(awk '/^commit/{print $2}' $S/version.txt)"   # code de la date de la sauvegarde
+(cd $S && sha256sum -c SHA256SUMS)      # s'arrête ici si un fichier est abîmé
+
+# 1. Tout arrêter, sauvegardes comprises (sinon une sauvegarde pourrait prendre une base à moitié restaurée)
+sudo systemctl stop jed-sauvegarde.timer jed-restauration-essai.timer horilla-web horilla-scheduler
+
+# 2. Base : l'ancienne est renommée, pas supprimée
 sudo -u postgres psql -c "ALTER DATABASE horilla_db RENAME TO horilla_db_avant_restauration;"
 sudo -u postgres createdb -O horilla_user horilla_db
-pg_restore -d "<DATABASE_URL de .env>" --no-owner --exit-on-error $S/horilla_db.dump
+sudo -u postgres pg_restore --dbname horilla_db --role horilla_user --no-owner --exit-on-error < $S/horilla_db.dump
+
+# 3. Fichiers déposés
+test -f $S/media.tar.gz
 mv media media.avant_restauration && tar -xzf $S/media.tar.gz
+
+# 4. Code (voir ci-dessus), puis
+./venv/bin/python manage.py migrate --settings=jed_config.settings
 ./venv/bin/python manage.py compilemessages --settings=jed_config.settings
 ./venv/bin/python manage.py collectstatic --noinput --settings=jed_config.settings
-sudo systemctl start horilla-web horilla-scheduler
+sudo systemctl start horilla-web horilla-scheduler jed-sauvegarde.timer jed-restauration-essai.timer
 ```
+
+Le restaurateur passe par le compte `postgres` (`--role horilla_user` : les objets appartiennent au rôle de l'application) : aucun mot de passe à taper ni à laisser dans l'historique. Le dump est lu par l'entrée standard (`<`) : le compte `postgres` ne peut pas lire le fichier lui-même (droits 600). Commande essayée le 31 décembre 2026 sur une base jetable.
+
+Contrôles après restauration :
+
+- page de connexion en 200, connexion d'un compte, une fiche employé et une liste de congés ouvertes ;
+- nombre de lignes de quelques tables comparé à `comptes.tsv` (avant `migrate`, si possible) ;
+- `python3 $J --config $C sauvegarder` puis `etat`.
+
+Quand tout est vérifié, et sur accord du chef de projet : supprimer `horilla_db_avant_restauration` (`sudo -u postgres dropdb horilla_db_avant_restauration`) et `media.avant_restauration`.
 
 Depuis une copie hors machine (machine perdue) : télécharger le blob `horilla-….tar.gpg` depuis le portail, puis sur un poste qui a la clé privée :
 
 ```bash
 gpg --decrypt horilla-AAAAMMJJ-HHMMSS.tar.gpg > horilla.tar && tar -xf horilla.tar
+(cd horilla-AAAAMMJJ-HHMMSS && sha256sum -c SHA256SUMS)
 ```
 
-On obtient le même dossier, `env` compris (secrets de l'application), à reprendre sur une machine réinstallée selon la procédure d'installation.
+On obtient le même dossier, `env` compris (secrets de l'application), à reprendre sur une machine réinstallée selon la procédure d'installation, puis les étapes ci-dessus.
 
 ## Limites
 
 - Aucune alerte n'est envoyée en cas d'échec : la vérification passe par `etat` et le journal. Une alerte par courriel est à ajouter (destinataire à fixer).
-- La restauration complète d'une machine perdue n'a pas été essayée ; seul l'essai mensuel (restauration de la base dans une base jetable) l'est.
-- La copie hors machine dépend d'un jeton SAS qui expire ; une fois expiré, `etat` le signale par « non envoyée hors machine ».
+- L'essai de restauration prouve que le dump se restaure et redonne les lignes qu'il contient ; il ne prouve pas que le dump vient de la bonne base. Le contrôle humain d'`etat` (nombre de lignes, taille du dump) reste utile.
+- La restauration complète d'une machine perdue n'a pas été essayée ; seul l'essai mensuel (base jetable) l'est.
+- La copie hors machine dépend d'un jeton SAS qui expire ; une fois expiré, `etat` le signale (« non envoyée hors machine », puis « dernière tentative en échec »).
