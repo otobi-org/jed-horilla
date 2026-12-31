@@ -1,6 +1,12 @@
 # Plan technique — module `jed_socle` (lot L2)
 
-31 décembre 2026. Fiche : `docs/lots/L2/fiche-jed-socle.md`. Branche : `lot-L2/jed-socle`, partie de `jedhr-20`. Plan proposé, **à corriger et valider par le chef de projet avant tout test et tout code**.
+31 décembre 2026. Fiche : `docs/lots/L2/fiche-jed-socle.md`. Branche : `lot-L2/jed-socle`, partie de `jedhr-20`. Plan validé par le chef de projet le 31 décembre 2026.
+
+## Décisions du chef de projet (31 décembre 2026)
+
+1. Le plan est validé tel quel.
+2. DP-06 (affectations aux projets et aux bailleurs) va au lot L8, dans `jed_analytique`.
+3. Veuvage : la situation de `jed_socle` fait foi pour les parts ; le statut matrimonial de Horilla garde sa dernière valeur.
 
 ## Principes
 
@@ -105,4 +111,4 @@ Comptes faits le 31 décembre 2026, lecture seule :
 
 ## Ce que ce plan ne décide pas
 
-Les réponses aux neuf questions de la fiche. Le plan est construit pour qu'elles ne changent que le contenu des tables, sauf la question 6 (DP-06), qui ajouterait un modèle, et la question 5, qui ajouterait une tâche planifiée.
+Les réponses aux questions 1 à 5, 8 et 9 de la fiche. Le plan est construit pour qu'elles ne changent que le contenu des tables, sauf la question 5, qui ajouterait une tâche planifiée.

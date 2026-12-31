@@ -75,7 +75,7 @@ Autres contrôles :
 
 ## Hors de la fiche
 
-- Affectation aux projets et aux bailleurs (DP-06) : le cahier des modules la met dans `jed_analytique` (lot L8), le document de phase 1 dans `jed_socle`. À trancher (question 6).
+- Affectation aux projets et aux bailleurs (DP-06) : lot L8, module `jed_analytique` (décision du chef de projet, 31 décembre 2026).
 - Droits par rôle (TR-04) : tâche suivante du lot L2, avec sa propre fiche. Les champs de `jed_socle` sont créés réservés aux RH ; ce que voient l'agent et son responsable sur les écrans existants de Horilla sera traité dans cette tâche.
 - Salaires, rubriques, salaire minimum catégoriel, calcul de l'impôt et de la TRIMF : lots L4 et L5.
 - Import des colonnes déjà prévues dans le classeur de complétude (IPRES, CSS, pièce, catégorie, échelon, cadre) : il s'ajoute à `jed_reprise` une fois le module en place.
@@ -89,8 +89,8 @@ Autres contrôles :
 | 3 | Quelle convention s'applique (CCNI de 2019 ou convention de branche) ? Liste des catégories et échelons en vigueur, et lesquelles sont cadres. | RH et comptable |
 | 4 | Liste des types de contrat. Les limites du CDD (2 ans par contrat, 4 ans cumulés, un renouvellement) sont-elles confirmées sur le texte du Journal officiel ? Délai d'alerte : 30 jours ? | RH |
 | 5 | Qui reçoit les alertes de contrat, et sous quelle forme (notification dans Horilla, page de suivi, courriel) ? | RH |
-| 6 | DP-06 (affectations) : dans `jed_socle` maintenant, ou dans `jed_analytique` au lot L8 ? | Chef de projet |
-| 7 | Quand la situation est « veuf », que garder dans le statut matrimonial de Horilla, qui n'a pas cette valeur ? Proposition : la situation de `jed_socle` fait foi pour les parts, et Horilla garde sa dernière valeur. | Chef de projet |
+| 6 | DP-06 (affectations) : **tranché le 31 décembre 2026, lot L8.** | Chef de projet |
+| 7 | Veuvage : **tranché le 31 décembre 2026** : la situation de `jed_socle` fait foi pour les parts, et le statut matrimonial de Horilla garde sa dernière valeur. | Chef de projet |
 | 8 | Faut-il un « matricule du registre » distinct du matricule Horilla, ou les deux sont-ils toujours identiques ? | RH |
 | 9 | Faut-il garder la nationalité, et la date d'expiration de la pièce (pour une alerte) ? Ni l'une ni l'autre ne sont demandées par les cahiers. | RH |
 
