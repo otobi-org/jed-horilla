@@ -1,0 +1,184 @@
+"""
+Écrit le classeur de complétude des dossiers, à remplir par les RH, hors du dépôt.
+
+    python manage.py jed_reprise_modele --sortie ../donnees-jed/completude.xlsx \
+        [--registre ../donnees-jed/reprise-import-182.md] --settings=jed_config.settings
+
+La sortie ne donne que des totaux : aucun nom, aucune valeur.
+"""
+
+import os
+from pathlib import Path
+
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
+
+from employee.models import Employee, EmployeeBankDetails
+from jed_fiches_poste.models import tout
+from jed_reprise.complements import (
+    CHAMPS,
+    CLE,
+    COLONNES,
+    COLONNES_A_VENIR,
+    SITUATIONS,
+    lire_registre_naissances,
+    texte,
+)
+from base.models import JobPosition
+
+COLONNES_REPERE = [CLE, "Nom", "Département", "Type d'emploi"]
+
+MODE_D_EMPLOI = [
+    "Complétude des dossiers du personnel : une ligne par agent actif, repérée par son matricule.",
+    "Ne pas changer le matricule ni l'ordre ou le nom des colonnes. Les colonnes Nom, Département et Type d'emploi ne sont pas importées.",
+    "Une case laissée vide ne change rien. Les valeurs déjà dans Horilla sont pré-remplies : les contrôler, compléter ce qui manque.",
+    "Une valeur différente de celle de Horilla n'est pas écrasée : elle est signalée et soumise au chef de projet.",
+    "Dates : AAAA-MM-JJ (ou JJ/MM/AAAA). Responsable : son matricule. Poste : intitulé exact de la feuille Listes, dans le département de l'agent.",
+    "Situation matrimoniale : une valeur de la feuille Listes. Nombre d'enfants : nombre entier (enfants à charge).",
+    "Banque : nom de la banque et numéro de compte ensemble ; agence et code banque si connus.",
+    "Colonnes à droite (IPRES, CSS, pièce d'identité, catégorie…) : à remplir aussi ; elles seront importées avec le module jed_socle.",
+    "Ce fichier contient des données personnelles : le garder dans le dossier prévu, ne pas l'envoyer par courriel.",
+]
+
+
+def dans_le_depot(chemin):
+    depot = Path(settings.BASE_DIR).resolve()
+    try:
+        Path(chemin).resolve().relative_to(depot)
+        return True
+    except ValueError:
+        return False
+
+
+def valeurs_actuelles(agent, banques):
+    info = getattr(agent, "employee_work_info", None)
+    banque = banques.get(agent.pk)
+    return {
+        "date_entree": texte(getattr(info, "date_joining", None)),
+        "responsable": texte(getattr(getattr(info, "reporting_manager_id", None), "badge_id", None)),
+        "poste": texte(getattr(getattr(info, "job_position_id", None), "job_position", None)),
+        "date_naissance": texte(agent.dob),
+        "adresse": texte(agent.address),
+        # « single » est la valeur par défaut de Horilla, jamais saisie à la reprise : pas pré-remplie.
+        "situation": "",
+        "enfants": texte(agent.children),
+        "banque": texte(getattr(banque, "bank_name", None)),
+        "agence": texte(getattr(banque, "branch", None)),
+        "compte": texte(getattr(banque, "account_number", None)),
+        "code_banque": texte(getattr(banque, "any_other_code1", None)),
+    }
+
+
+class Command(BaseCommand):
+    help = "Écrit le classeur de complétude des dossiers du personnel (hors du dépôt)."
+
+    def add_arguments(self, parser):
+        parser.add_argument("--sortie", required=True, help="Chemin du classeur .xlsx à écrire, hors du dépôt.")
+        parser.add_argument("--registre", help="Fichier de reprise du registre : pré-remplit les dates de naissance.")
+
+    def handle(self, *args, **options):
+        import openpyxl
+        from openpyxl.styles import Font, PatternFill
+        from openpyxl.worksheet.datavalidation import DataValidation
+
+        sortie = Path(options["sortie"])
+        if sortie.suffix.lower() != ".xlsx":
+            raise CommandError("La sortie doit être un fichier .xlsx.")
+        if dans_le_depot(sortie):
+            raise CommandError("Refusé : le classeur contient des données personnelles, il ne va pas dans le dépôt.")
+        if not sortie.parent.is_dir():
+            raise CommandError(f"Dossier introuvable : {sortie.parent}")
+
+        naissances = {}
+        if options["registre"]:
+            texte_registre = Path(options["registre"]).read_text(encoding="utf-8")
+            naissances = {
+                ligne[CLE]: ligne[COLONNES["date_naissance"]]
+                for ligne in lire_registre_naissances(texte_registre)
+                if ligne[COLONNES["date_naissance"]]
+            }
+
+        agents = (
+            tout(Employee).filter(is_active=True)
+            .select_related("employee_work_info__department_id", "employee_work_info__job_position_id",
+                            "employee_work_info__reporting_manager_id", "employee_work_info__employee_type_id")
+            .order_by("badge_id")
+        )
+        banques = {b.employee_id_id: b for b in tout(EmployeeBankDetails)}
+
+        classeur = openpyxl.Workbook()
+        feuille = classeur.active
+        feuille.title = "Agents"
+        entetes = COLONNES_REPERE + list(COLONNES.values()) + COLONNES_A_VENIR
+        feuille.append(entetes)
+        gras, gris = Font(bold=True), PatternFill("solid", fgColor="DDDDDD")
+        for cellule in feuille[1]:
+            cellule.font = gras
+        manquants = {cle: 0 for cle in CHAMPS}
+        pre_remplies = 0
+        for agent in agents:
+            info = getattr(agent, "employee_work_info", None)
+            actuelles = valeurs_actuelles(agent, banques)
+            if not actuelles["date_naissance"] and agent.badge_id in naissances:
+                actuelles["date_naissance"] = naissances[agent.badge_id]
+                pre_remplies += 1
+            for cle in CHAMPS:
+                if not actuelles[cle]:
+                    manquants[cle] += 1
+            feuille.append([
+                agent.badge_id,
+                f"{agent.employee_first_name} {agent.employee_last_name or ''}".strip(),
+                texte(getattr(getattr(info, "department_id", None), "department", None)),
+                texte(getattr(getattr(info, "employee_type_id", None), "employee_type", None)),
+                *[actuelles[cle] for cle in COLONNES],
+                *[""] * len(COLONNES_A_VENIR),
+            ])
+        # Tout en texte : le tableur ne doit pas transformer dates, matricules ni numéros de compte.
+        for colonne in feuille.iter_cols(min_row=2):
+            for cellule in colonne:
+                cellule.number_format = "@"
+        for rang_colonne in range(1, len(COLONNES_REPERE) + 1):
+            for cellule in feuille.iter_rows(min_row=2, min_col=rang_colonne, max_col=rang_colonne):
+                cellule[0].fill = gris
+        feuille.freeze_panes = "B2"
+        for colonne in feuille.columns:
+            feuille.column_dimensions[colonne[0].column_letter].width = 22
+
+        listes = classeur.create_sheet("Listes")
+        listes.append(["Situations matrimoniales", "Département", "Poste"])
+        for cellule in listes[1]:
+            cellule.font = gras
+        postes = sorted(
+            (texte(p.department_id.department if p.department_id else ""), p.job_position)
+            for p in tout(JobPosition).select_related("department_id")
+        )
+        situations = list(SITUATIONS)
+        for rang in range(max(len(postes), len(situations))):
+            listes.append([
+                situations[rang] if rang < len(situations) else "",
+                *(postes[rang] if rang < len(postes) else ("", "")),
+            ])
+        validation = DataValidation(type="list", formula1=f"=Listes!$A$2:$A${len(situations) + 1}", allow_blank=True)
+        lettre = openpyxl.utils.get_column_letter(entetes.index(COLONNES["situation"]) + 1)
+        validation.add(f"{lettre}2:{lettre}{max(feuille.max_row, 2) + 200}")
+        feuille.add_data_validation(validation)
+
+        aide = classeur.create_sheet("Mode d'emploi")
+        for ligne in MODE_D_EMPLOI:
+            aide.append([ligne])
+        aide.column_dimensions["A"].width = 140
+
+        ancien_masque = os.umask(0o077)
+        try:
+            classeur.save(sortie)
+        finally:
+            os.umask(ancien_masque)
+        os.chmod(sortie, 0o600)
+
+        self.stdout.write(f"Classeur écrit : {sortie}")
+        self.stdout.write(f"Agents : {feuille.max_row - 1}")
+        if options["registre"]:
+            self.stdout.write(f"Dates de naissance pré-remplies depuis le registre : {pre_remplies}")
+        self.stdout.write("Données à compléter (cases vides) :")
+        for cle in CHAMPS:
+            self.stdout.write(f"  {cle} : {manquants[cle]}")
