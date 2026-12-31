@@ -25,3 +25,9 @@ Pour : jed-relecteur, puis fusion.
 Fait : la relecture du commit 544815178 ne relève aucun bloquant ; ses deux points à corriger sont traités. Procédure : marques `RENOMMEE` et `MEDIA_DEPLACE` remises à zéro (bloc 0, blocs 2 et 4) et exigées par le retour arrière ; message témoin « PAS DE RESTE BASE » ; conduite à tenir si le terminal est perdu ; `compilemessages` et `collectstatic` après un retour au code d'avant. Code : une sauvegarde arrêtée pendant l'attente du verrou est notée ; le test de la date rapporte les erreurs de son fil.
 Vérifié : 46 tests verts (JED_TESTS_COMPLETS=1). Blocs de la procédure rejoués sur bases et dossiers jetables : cas E (marque héritée et reste de base) et M3 (reste media et marque héritée) — le retour arrière refuse, base et media « en service » intacts ; cas M1 (étape 4 puis retour) — media d'avant remis.
 Reste : copie hors machine (stockage Azure, jeton, clé publique), alerte par courriel, durée de conservation hors machine.
+
+### 2026-12-31 — Claude (session principale) — sauvegardes, mise en service
+Fait : fusion de lot-L1/sauvegardes dans jedhr-20 (ffb60309d), sans redémarrage de Horilla (scripts et documents seulement). Unités copiées dans /etc/systemd/system, minuteurs activés : jed-sauvegarde.timer (chaque nuit à 2 h 30, heure de la machine UTC = heure de Dakar), jed-restauration-essai.timer (le 1er du mois à 4 h).
+Vérifié : 46 tests verts après fusion ; `systemctl list-timers 'jed-*'` montre les deux minuteurs ; premier essai lancé par systemd : succès, 489 tables, 0 écart. `etat` signale seulement « dernière sauvegarde non envoyée hors machine ».
+Reste : copie hors machine (stockage Azure, jeton SAS, clé publique GPG) ; alerte par courriel (destinataire) ; durée de conservation hors machine (90 jours proposés). jedhr-20 n'est pas poussé (dépôt public, décision en attente).
+Questions : chef de projet.
