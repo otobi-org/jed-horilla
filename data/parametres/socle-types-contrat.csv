@@ -1,0 +1,9 @@
+# Types de contrat (jed_socle). Source : cahier de paie, « Contrat » et « Catégories de personnel ». Liste à confirmer par les RH (question 4 de la fiche).
+# duree_limitee : oui pour les contrats soumis aux limites du CDD. avec_bulletin : non pour les prestataires (« Pas de bulletin »).
+code;libelle;duree_limitee;avec_bulletin
+CDI;Contrat à durée indéterminée;non;oui
+CDD;Contrat à durée déterminée;oui;oui
+JOURNALIER;Journalier;non;oui
+SAISONNIER;Saisonnier;non;oui
+STAGE;Stage;non;oui
+PRESTATION;Prestation de service;non;non

@@ -1,0 +1,3 @@
+# Conventions, catégories et échelons (jed_socle). Une ligne par échelon. Vide tant que les RH et le comptable n'ont pas fourni la liste en vigueur (décision 8 de la phase 1, question 3 de la fiche).
+# cadre : oui si la catégorie relève du statut cadre (régime IPRES cadres).
+convention;convention_libelle;categorie;categorie_libelle;cadre;ordre_categorie;echelon;echelon_libelle;ordre_echelon
