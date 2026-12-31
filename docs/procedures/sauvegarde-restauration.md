@@ -35,6 +35,8 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now jed-sauvegarde.timer jed-restauration-essai.timer
 ```
 
+À la première installation, lancer un essai de restauration à la main (`sudo systemctl start jed-restauration-essai.service`) : sans essai, `etat` répond 1 jusqu'au 1er du mois suivant.
+
 ## Vérifier
 
 ```bash
@@ -103,40 +105,74 @@ Seulement sur décision du chef de projet : tout ce qui a été saisi depuis la 
 
 Le chef de projet tranche aussi le code à servir : **le code d'aujourd'hui** (cas normal : on garde `jedhr-20` et on lance `migrate`, qui applique les migrations postérieures à la sauvegarde) ou **le code de la date de la sauvegarde** (si le code d'aujourd'hui est en cause ; commit dans `version.txt`, puis retour à `jedhr-20` plus tard, avec `migrate`). Si `version.txt` indique des fichiers modifiés non validés, le code servi ce jour-là n'est pas exactement ce commit.
 
-Depuis une sauvegarde du serveur :
+Depuis une sauvegarde du serveur, **bloc par bloc** : coller un bloc, lire sa sortie, ne passer au suivant que s'il a réussi. Ne pas utiliser `set -e` dans un terminal : à la première erreur, il ferme la session.
 
 ```bash
-set -e
+# 0. Variables et vérification des fichiers. S'arrêter si sha256sum signale un fichier abîmé.
+J=/home/ongadmin/jed-horilla/scripts/exploitation/jed_sauvegarde.py
+C=/home/ongadmin/.config/jed-sauvegarde/config
 S=/home/ongadmin/sauvegardes/quotidiennes/horilla-AAAAMMJJ-HHMMSS
 cd /home/ongadmin/jed-horilla
-(cd $S && sha256sum -c SHA256SUMS)      # s'arrête ici si un fichier est abîmé
+(cd $S && sha256sum -c SHA256SUMS) && test -f $S/media.tar.gz && echo "FICHIERS OK"
+```
 
-# 1. Tout arrêter, sauvegardes comprises (sinon une sauvegarde pourrait prendre une base à moitié restaurée)
-sudo systemctl stop jed-sauvegarde.timer jed-restauration-essai.timer horilla-web horilla-scheduler
+```bash
+# 1. Tout arrêter : minuteurs, sauvegarde ou essai en cours, application.
+#    (Sinon une sauvegarde pourrait prendre une base à moitié restaurée.)
+sudo systemctl stop jed-sauvegarde.timer jed-restauration-essai.timer \
+  jed-sauvegarde.service jed-restauration-essai.service horilla-web horilla-scheduler
+```
 
-# 2. Base : l'ancienne est renommée, pas supprimée
+```bash
+# 2. Base : l'ancienne est renommée, pas supprimée.
 sudo -u postgres psql -c "ALTER DATABASE horilla_db RENAME TO horilla_db_avant_restauration;"
 sudo -u postgres createdb -O horilla_user horilla_db
-sudo -u postgres pg_restore --dbname horilla_db --role horilla_user --no-owner --exit-on-error < $S/horilla_db.dump
+sudo -u postgres pg_restore --dbname horilla_db --role horilla_user --no-owner --exit-on-error < $S/horilla_db.dump \
+  && echo "BASE RESTAURÉE"
+```
 
-# 3. Fichiers déposés
-test -f $S/media.tar.gz
-mv media media.avant_restauration && tar -xzf $S/media.tar.gz
+Si `BASE RESTAURÉE` ne s'affiche pas, ne pas continuer : voir « En cas d'échec » plus bas.
 
-# 4. Code (voir ci-dessus), puis
+```bash
+# 3. Contrôle des lignes, avant migrate : quelques tables comparées à comptes.tsv.
+for t in public.employee_employee public.leave_availableleave public.django_migrations; do
+  printf '%s attendu %s trouvé %s\n' "$t" "$(grep -P "^$t\t" $S/comptes.tsv | cut -f2)" \
+    "$(sudo -u postgres psql -XAt -d horilla_db -c "select count(*) from $t")"
+done
+```
+
+```bash
+# 4. Fichiers déposés. Si media.avant_restauration existe déjà (restauration précédente), le renommer d'abord.
+test ! -e media.avant_restauration && mv media media.avant_restauration && tar -xzf $S/media.tar.gz && echo "MEDIA RESTAURÉ"
+```
+
+```bash
+# 5. Code (voir plus haut), puis :
 ./venv/bin/python manage.py migrate --settings=jed_config.settings
 ./venv/bin/python manage.py compilemessages --settings=jed_config.settings
 ./venv/bin/python manage.py collectstatic --noinput --settings=jed_config.settings
 sudo systemctl start horilla-web horilla-scheduler jed-sauvegarde.timer jed-restauration-essai.timer
 ```
 
-Le restaurateur passe par le compte `postgres` (`--role horilla_user` : les objets appartiennent au rôle de l'application) : aucun mot de passe à taper ni à laisser dans l'historique. Le dump est lu par l'entrée standard (`<`) : le compte `postgres` ne peut pas lire le fichier lui-même (droits 600). Commande essayée le 31 décembre 2026 sur une base jetable.
+Le restaurateur passe par le compte `postgres` (`--role horilla_user` : les objets appartiennent au rôle de l'application) : aucun mot de passe à taper ni à laisser dans l'historique. Le dump est lu par l'entrée standard (`<`) : le compte `postgres` ne peut pas lire le fichier lui-même (droits 600). Les étapes 0 à 2 ont été essayées le 31 décembre 2026 sur une base jetable. Les noms `horilla_db` et `horilla_user` sont ceux de `DATABASE_URL` dans `.env` le 31 décembre 2026 ; les vérifier avant de commencer.
+
+### En cas d'échec : revenir à l'état d'avant
+
+Si l'étape 2 ou 4 échoue, revenir à la base et aux fichiers d'avant, puis relancer les services :
+
+```bash
+sudo -u postgres dropdb --if-exists --force horilla_db
+sudo -u postgres psql -c "ALTER DATABASE horilla_db_avant_restauration RENAME TO horilla_db;"
+test -d media.avant_restauration && rm -rf media && mv media.avant_restauration media   # seulement si l'étape 4 a commencé
+sudo systemctl start horilla-web horilla-scheduler jed-sauvegarde.timer jed-restauration-essai.timer
+```
+
+Puis noter l'erreur et prévenir le chef de projet avant tout nouvel essai.
 
 Contrôles après restauration :
 
 - page de connexion en 200, connexion d'un compte, une fiche employé et une liste de congés ouvertes ;
-- nombre de lignes de quelques tables comparé à `comptes.tsv` (avant `migrate`, si possible) ;
-- `python3 $J --config $C sauvegarder` puis `etat`.
+- `python3 $J --config $C sauvegarder` puis `python3 $J --config $C etat`.
 
 Quand tout est vérifié, et sur accord du chef de projet : supprimer `horilla_db_avant_restauration` (`sudo -u postgres dropdb horilla_db_avant_restauration`) et `media.avant_restauration`.
 
@@ -154,4 +190,4 @@ On obtient le même dossier, `env` compris (secrets de l'application), à repren
 - Aucune alerte n'est envoyée en cas d'échec : la vérification passe par `etat` et le journal. Une alerte par courriel est à ajouter (destinataire à fixer).
 - L'essai de restauration prouve que le dump se restaure et redonne les lignes qu'il contient ; il ne prouve pas que le dump vient de la bonne base. Le contrôle humain d'`etat` (nombre de lignes, taille du dump) reste utile.
 - La restauration complète d'une machine perdue n'a pas été essayée ; seul l'essai mensuel (base jetable) l'est.
-- La copie hors machine dépend d'un jeton SAS qui expire ; une fois expiré, `etat` le signale (« non envoyée hors machine », puis « dernière tentative en échec »).
+- La copie hors machine dépend d'un jeton SAS qui expire. Une fois expiré, `etat` le signale par « dernière tentative en échec », puis « dernière sauvegarde trop ancienne » après 26 heures. Tant que l'envoi échoue, la rotation est suspendue : le disque se remplit jusqu'à ce que le jeton soit renouvelé.

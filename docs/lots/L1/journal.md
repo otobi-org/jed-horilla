@@ -7,3 +7,10 @@ Relecture de jed-relecteur : deux points bloquants, corrigés — mot de passe d
 Reste : copie hors machine (clé et stockage à créer par le chef de projet) ; alerte par courriel (destinataire) ; durée de conservation hors machine ; essai de restauration complète d'une machine perdue ; droit « Création » seul à confirmer sur Azure. Mineurs de la relecture laissés : l'essai ne prouve pas que le dump vient de la bonne base ; pas de `Content-MD5` à l'envoi ; droits des fichiers de configuration non contrôlés par l'outil.
 Questions : destinataire de l'alerte, durée de conservation hors machine (chef de projet).
 Pour : jed-relecteur (seconde passe), puis le chef de projet.
+
+### 2026-12-31 — Claude (session principale) — sauvegardes, suite de la seconde relecture
+Fait : verrou sur `etat.json` (`.etat.verrou`) ; l'essai et la sauvegarde attendent le même verrou de dossier (les deux minuteurs peuvent partir ensemble au démarrage) ; essai interrompu noté dans l'état ; dossier absent : erreur propre ; `dropdb --force` en fin d'essai ; nom de l'outil exact dans les messages ; fichiers `.etat-*` orphelins nettoyés ; tests sans mot de passe en argument ; procédure de restauration bloc par bloc, sans `set -e`, avec retour arrière et contrôle des lignes avant `migrate`.
+Vérifié : 43 tests verts (JED_TESTS_COMPLETS=1, aucun sauté) ; vraie sauvegarde et essai lancés en même temps : l'essai attend, 489 tables, 0 écart ; contrôle des lignes de la procédure et commandes de retour arrière essayés (base jetable pour le retour arrière).
+Reste : copie hors machine (stockage Azure, jeton, clé publique), alerte par courriel, durée de conservation hors machine.
+Questions : chef de projet, voir ci-dessus.
+Pour : jed-relecteur, puis fusion.
