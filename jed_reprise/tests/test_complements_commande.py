@@ -18,7 +18,8 @@ from jed_reprise.tests.donnees_fictives import fichier
 NOMS_FICTIFS = ("Alpha", "Bravo", "Charlie", "Echo", "Foxtrot", "TEST", "ESSAI")
 
 
-class ComplementsTests(TestCase):
+class PreparationComplements(TestCase):
+    """Agents fictifs et outils communs ; aucun test ici, pour ne rien rejouer deux fois."""
     def setUp(self):
         Company.objects.create(company="Société Test", hq=True)
         dossier = tempfile.TemporaryDirectory()
@@ -64,6 +65,9 @@ class ComplementsTests(TestCase):
         for nom in NOMS_FICTIFS:
             self.assertNotIn(nom, texte)
 
+
+
+class ComplementsTests(PreparationComplements):
     # --- modèle ---------------------------------------------------------------
 
     def test_modele_une_ligne_par_agent_actif_et_valeurs_pre_remplies(self):
@@ -227,7 +231,7 @@ class ComplementsTests(TestCase):
         self.assertEqual(Contract.objects.entire().count(), avant)
 
 
-class CorrectionsDeRelectureTests(ComplementsTests):
+class CorrectionsDeRelectureTests(PreparationComplements):
     """Points C1 à C9 et remarques de la relecture du 31 décembre 2026."""
 
     def test_c1_matricule_inconnu_sans_sa_valeur(self):
@@ -371,7 +375,7 @@ class CorrectionsDeRelectureTests(ComplementsTests):
         self.assertTrue(Contract.objects.entire().filter(employee_id__badge_id="T-V-002").exists())
 
 
-class TroisiemeRelectureTests(ComplementsTests):
+class TroisiemeRelectureTests(PreparationComplements):
     """Points AC1 à AC3 et remarques de la relecture des corrections (31 décembre 2026)."""
 
     def test_ac1_refus_de_horilla_rapporte_comme_anomalie(self):
@@ -433,3 +437,43 @@ class TroisiemeRelectureTests(ComplementsTests):
         self.remplir({"T-P-002": {"banque": "Banque A", "compte": "SN010001"}})
         sortie = self.importer("--simuler")
         self.assertIn("T-P-002 banque : numéro de compte déjà enregistré pour un autre agent", sortie)
+
+
+class QuatriemeRelectureTests(PreparationComplements):
+    """Relecture du commit 2517765be (31 décembre 2026)."""
+
+    def donner_naissance_en_base(self, badge, naissance):
+        Employee.objects.filter(badge_id=badge).update(dob=naissance)
+
+    def test_naissance_en_ecart_non_ecrite_ne_bloque_pas(self):
+        self.donner_naissance_en_base("T-P-002", date(1980, 1, 1))  # entrée 2015-06-01
+        self.modele()
+        self.remplir({"T-P-002": {"date_naissance": "2005-01-01"}})
+        sortie = self.importer("--simuler")
+        self.assertIn("Anomalies : 0", sortie)
+        self.assertIn("date_naissance : 0 complété(s), 0 inchangé(s), 1 écart(s)", sortie)
+
+    def test_entree_et_naissance_nouvelles_incoherentes(self):
+        self.modele()  # T-P-003 n'a ni entrée ni naissance
+        self.remplir({"T-P-003": {"date_entree": "2012-01-01", "date_naissance": "2000-01-01"}})
+        sortie = self.importer("--simuler")
+        self.assertRegex(sortie, r"T-P-003 date_(naissance|entree) : moins de 14 ans à la date d'entrée")
+
+    def test_incoherence_deja_en_base_dite_comme_telle(self):
+        self.donner_naissance_en_base("T-P-002", date(2010, 1, 1))  # entrée 2015-06-01
+        self.modele()
+        self.remplir({"T-P-002": {"date_naissance": "1985-01-01"}})  # écart non écrit
+        sortie = self.importer("--simuler")
+        self.assertIn("T-P-002 date_entree : naissance et entrée déjà incohérentes dans Horilla", sortie)
+
+    def test_meme_compte_ecrit_autrement_n_efface_rien(self):
+        agent = self.agent("T-P-001")
+        EmployeeBankDetails.objects.create(employee_id=agent, bank_name="Banque A", branch="Agence X",
+                                           account_number="sn01 0001", any_other_code1="CODE-C")
+        self.modele()
+        self.remplir({"T-P-001": {"banque": "Banque A", "agence": "", "compte": "SN010001", "code_banque": ""}})
+        sortie = self.importer("--remplacer", "banque")
+        fiche = EmployeeBankDetails.objects.get(employee_id=agent)
+        self.assertEqual((fiche.branch, fiche.any_other_code1, fiche.account_number),
+                         ("Agence X", "CODE-C", "sn01 0001"))
+        self.assertIn("banque : 0 complété(s), 1 inchangé(s), 0 écart(s)", sortie)

@@ -76,8 +76,6 @@ class NormaliserTests(SimpleTestCase):
             ({"date_entree": "1959-12-31"}, ("date_entree", "date avant 1960")),
             ({"date_naissance": "2015-01-01"}, ("date_naissance", "âge hors de 14 à 80 ans")),
             ({"date_naissance": "1940-01-01"}, ("date_naissance", "âge hors de 14 à 80 ans")),
-            ({"date_naissance": "2000-01-01", "date_entree": "2012-01-01"},
-             ("date_entree", "moins de 14 ans à la date d'entrée")),
             ({"responsable": "T-404"}, ("responsable", "matricule inconnu")),
             ({"responsable": "T-9"}, ("responsable", "agent inactif")),
             ({"responsable": "T-2"}, ("responsable", "l'agent lui-même")),

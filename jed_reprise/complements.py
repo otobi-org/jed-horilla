@@ -145,9 +145,7 @@ def normaliser(ligne, refs, aujourd_hui, rang=None):
     if naissance and not AGE_MIN <= age(naissance, aujourd_hui) <= AGE_MAX:
         anomalie("date_naissance", "âge hors de 14 à 80 ans")
         del valeurs["date_naissance"]
-    elif naissance and valeurs.get("date_entree") and age(naissance, valeurs["date_entree"]) < AGE_MIN:
-        anomalie("date_entree", "moins de 14 ans à la date d'entrée")
-        del valeurs["date_entree"]
+    # L'âge à la date d'entrée se contrôle dans la commande, avec les valeurs qui seront en base.
 
     responsable = texte(cases["responsable"])
     if responsable:

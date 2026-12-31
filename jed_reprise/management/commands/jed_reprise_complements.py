@@ -206,11 +206,16 @@ class Command(BaseCommand):
             entree = apres_import("date_entree", valeurs.get("date_entree"),
                                   getattr(infos.get(badge), "date_joining", None))
             if naissance and entree and age(naissance, entree) < AGE_MIN_A_L_ENTREE:
-                # L'anomalie porte sur la donnée que l'import change.
-                champ = "date_naissance" if naissance == valeurs.get("date_naissance") and \
-                    naissance != naissances.get(badge) else "date_entree"
+                naissance_change = naissance != naissances.get(badge)
+                entree_change = entree != getattr(infos.get(badge), "date_joining", None)
+                if naissance_change:
+                    champ, motif = "date_naissance", "moins de 14 ans à la date d'entrée"
+                elif entree_change:
+                    champ, motif = "date_entree", "moins de 14 ans à la date d'entrée"
+                else:
+                    champ, motif = "date_entree", "naissance et entrée déjà incohérentes dans Horilla"
                 if (badge, champ) not in deja_signale:
-                    anomalies.append((badge, champ, "moins de 14 ans à la date d'entrée"))
+                    anomalies.append((badge, champ, motif))
 
         # Numéros de compte : uniques dans le fichier et dans Horilla.
         comptes = Counter(
@@ -348,7 +353,12 @@ class Command(BaseCommand):
             return
         actuelle = {k: getattr(fiche, k) or "" for k in CHAMPS_BANQUE}
         a_completer = {k: v for k, v in donnees.items() if not actuelle[k]}
-        differents = {k: v for k, v in donnees.items() if actuelle[k] and actuelle[k] != v}
+
+        def meme(cle, valeur):
+            # Un même numéro de compte peut être écrit avec ou sans espaces, en majuscules ou non.
+            return forme(actuelle[cle]) == forme(valeur) if cle == "account_number" else actuelle[cle] == valeur
+
+        differents = {k: v for k, v in donnees.items() if actuelle[k] and not meme(k, v)}
         if differents and "banque" not in remplacer:
             bilan["banque"]["écart(s)"] += 1
             ecarts.append((badge, "banque"))

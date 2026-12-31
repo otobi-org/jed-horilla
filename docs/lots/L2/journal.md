@@ -208,3 +208,10 @@ Fait : la relecture des corrections (a57c43a9a) ne relève aucun bloquant ; ses 
 - Remarques traitées : tests du rebranchement après annulation et du filet de sécurité ; MultipleObjectsReturned rattrapé ; numéros de compte comparés sans espaces ni casse ; situation sans agent ignorée. Les autres limites sont écrites dans le plan.
 Vérifié : jed_reprise vert sous PostgreSQL (106 exécutions, dont des tests hérités rejoués par les classes filles) ; nouvel essai à blanc sur la base en service avec le modèle non rempli : 0 écart, 0 anomalie.
 Pour : jed-relecteur.
+
+### 2026-12-31 — Claude (session principale) — complétude : quatrième relecture
+Fait : aucun bloquant ; les deux points à corriger sont traités, avec leurs tests.
+- AC3-bis : le contrôle d'âge ligne par ligne est retiré de normaliser() ; il ne se fait plus que dans la commande, avec les valeurs qui seront en base. Le cas du test pur est déplacé dans un test de commande.
+- AC2-bis : le numéro de compte est comparé sans espaces ni casse aussi pour décider d'un écart ou d'un remplacement.
+- Mineurs : motif distinct pour une incohérence déjà présente dans Horilla ; classes de tests sans double exécution ; limites écrites dans le plan.
+Vérifié : 80 tests verts sous PostgreSQL, chacun exécuté une fois. Essai à blanc sur la base en service, modèle non rempli : 0 écart, 0 anomalie.

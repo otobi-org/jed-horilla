@@ -81,6 +81,8 @@ Lit le classeur rempli, ou la section 7 du fichier de registre (`--registre`, da
 
 - Un contrat créé dans l'interface entre le contrôle du filet de sécurité et la fin de la transaction lui échappe : c'est une raison de plus de lancer l'import hors des heures de travail.
 - Un échange de numéros de compte entre deux agents est refusé : il se fait à la main.
+- Quand l'enregistrement d'un agent échoue, ses écarts disparaissent aussi du rapport : ils réapparaissent à l'essai suivant, une fois l'anomalie corrigée.
+- Une naissance et une entrée déjà incohérentes dans Horilla bloquent l'import des agents concernés, avec un motif distinct.
 - Un cycle de responsables déjà présent dans Horilla, qui passe par un agent du fichier, bloque l'import. Au 31 décembre 2026, il n'y en a aucun.
 
 - Avec `--champs`, une anomalie sur un autre champ bloque quand même l'import.
