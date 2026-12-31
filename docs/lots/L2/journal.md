@@ -175,3 +175,11 @@ Reste :
 - questions 2 à 4 de l'entrée précédente, toujours ouvertes.
 
 Pour : le chef de projet, puis les RH.
+
+### 2026-12-31 — Claude (session principale) — complétude des dossiers : modèle et dates de naissance
+Fait : `jed_reprise` porté sur Horilla 2.5.0 (branché par jed_config) ; commandes `jed_reprise_modele` et `jed_reprise_complements` (plan : `plan-reprise-complements.md`). Modèle écrit hors du dépôt pour les RH (184 agents ; 99 dates de naissance pré-remplies depuis le registre). Avec l'accord du chef de projet, après une sauvegarde (horilla-20261231-134756) : import des dates de naissance du registre — 99 complétées, 0 écart, 0 anomalie ; relu dans la base : 99 dates, âges de 23 à 75 ans, contrats inchangés (105).
+Vérifié : 53 tests verts sous PostgreSQL ; essai à blanc puis import réel, mêmes chiffres.
+Relecture (jed-relecteur) : un bloquant, le lien `venv` versionné, retiré de l'historique de la branche (`venv` et `*.xlsx` ajoutés au .gitignore). Restent à corriger avant la fusion et avant l'import du classeur des RH : C1 matricule inconnu cité tel quel ; C2 sous-champs bancaires ; C3 colonnes renommées ignorées ; C4 erreurs de validation non rattrapées (longueurs, RIB en double, « ² ») ; C5 refus d'écrire dans un dépôt limité au répertoire courant ; C6 test des contrats préexistants ; C7 historiques fantômes des contrats créés puis supprimés, salaire de base vide ; C8 rôle incohérent après --remplacer poste ; C9 validation de liste du classeur. Le chemin --registre (dates de naissance) n'est touché par aucun de ces points.
+Constaté à côté : toutes les 4 heures, une tâche planifiée de Horilla réenregistre 104 situations professionnelles (104 lignes d'historique sans utilisateur à chaque passage). Antérieur à cette branche ; à identifier.
+Questions (chef de projet) : veuvage absent des situations de Horilla ; âge minimum de 14 ans à confirmer au regard du droit du travail.
+Pour : Claude (corrections), puis jed-relecteur.
