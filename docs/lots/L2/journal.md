@@ -220,3 +220,10 @@ Vérifié : 80 tests verts sous PostgreSQL, chacun exécuté une fois. Essai à 
 Fait : relecture de 7a3b22e64 sans bloquant ni point à corriger. Mineur Mi1 traité : l'assertion du cas « entrée et naissance nouvelles incohérentes » fixe la donnée accusée (date_naissance).
 Vérifié : 80 tests verts sous PostgreSQL.
 Pour : fusion dans jedhr-20.
+
+### 2026-12-31 — Claude (session principale) — fiche et plan de jed_socle
+Fait : fiche `docs/lots/L2/fiche-jed-socle.md` (DP-02 à DP-05, historique, 9 cas de parts, 8 contrôles, 9 questions) et plan `docs/lots/L2/plan-jed-socle.md` (modèles, tables datées, fonctions pures, écrans, tests, étapes), tirés du cahier des charges, du document de phase 1 et du cahier de paie.
+Vérifié : comptes en lecture seule dans la base (contrats, types d'emploi) ; champs existants de Horilla. Aucun code, aucune migration.
+Reste : validation du plan ; tests puis code ; relecture ; mise en service.
+Questions : règle des parts et cas 6 et 8 (comptable) ; enfants à charge ; convention, catégories et échelons ; types de contrat et limites du CDD ; destinataires des alertes ; place de DP-06 ; veuvage ; matricule du registre ; nationalité et expiration de la pièce.
+Pour : le chef de projet (validation), puis jed-testeur.

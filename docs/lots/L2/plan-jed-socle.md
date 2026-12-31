@@ -1,0 +1,108 @@
+# Plan technique — module `jed_socle` (lot L2)
+
+31 décembre 2026. Fiche : `docs/lots/L2/fiche-jed-socle.md`. Branche : `lot-L2/jed-socle`, partie de `jedhr-20`. Plan proposé, **à corriger et valider par le chef de projet avant tout test et tout code**.
+
+## Principes
+
+1. Le cœur de Horilla n'est pas modifié. `jed_socle` se rattache par des relations un-à-un vers `employee.Employee` et `payroll.Contract`, et ajoute un onglet à la fiche de l'agent par `EmployeeProfileView.add_tab`, comme `jed_fiches_poste`.
+2. Aucun nombre dans le code : barème des parts, limites du CDD et délais d'alerte vivent dans des tables datées, chargées depuis `data/parametres/` puis modifiables dans l'administration.
+3. Les parts sont calculées à la demande, pour une date donnée, par une fonction pure. Elles ne sont jamais stockées ni saisies : une saisie fausse ne peut pas les figer.
+4. Toute table propre à un agent a un historique (`HorillaAuditLog`, le mécanisme qu'utilise déjà Horilla pour `EmployeeWorkInformation`), ce qui couvre DP-10 pour ces informations.
+5. La migration ne crée que des tables nouvelles et se défait (`migrate jed_socle zero`). Elle ne touche à aucune table de Horilla.
+
+## Modèles
+
+### Listes modifiables
+
+| Modèle | Champs | Remarques |
+| --- | --- | --- |
+| `TypePiece` | `code`, `libelle`, `actif` | CNI, passeport, carte de séjour… valeurs à fournir par les RH |
+| `Convention` | `code`, `libelle`, `actif` | Question 3 de la fiche |
+| `Categorie` | `convention`, `code`, `libelle`, `cadre` (oui/non), `ordre`, `actif` | Le statut cadre se lit ici, jamais sur l'agent |
+| `Echelon` | `categorie`, `code`, `libelle`, `ordre`, `actif` | Unique par catégorie |
+| `TypeContrat` | `code`, `libelle`, `duree_limitee` (oui pour CDD), `avec_bulletin` (non pour prestation), `actif` | Question 4 |
+
+Une valeur utilisée n'est pas supprimée : elle passe à « inactif ».
+
+### Tables datées
+
+Chaque ligne porte `en_vigueur_le` ; la ligne applicable à une date est la plus récente dont `en_vigueur_le` est inférieure ou égale à cette date. Aucune ligne applicable = erreur explicite, jamais une valeur par défaut.
+
+| Modèle | Champs | Fichier source |
+| --- | --- | --- |
+| `BaremeParts` | `en_vigueur_le`, `base_seul` (1), `base_marie_ou_veuf_avec_enfant` (1,5), `conjoint_sans_revenu` (0,5), `par_enfant` (0,5), `maximum` (5), `non_resident` (1), `trimf_marie_conjoint_sans_revenu` (2), `trimf_autres` (1), `source`, `confirme` (oui/non) | `data/parametres/parts-fiscales.csv` |
+| `LimitesContrat` | `en_vigueur_le`, `cdd_duree_max_mois` (24), `cdd_cumul_max_mois` (48), `cdd_renouvellements_max` (1), `alerte_echeance_jours` (30), `alerte_essai_jours` (à fixer), `source`, `confirme` | `data/parametres/limites-contrats.csv` |
+
+Les valeurs entre parenthèses sont celles du cahier de paie, chargées avec `confirme = non` tant que le comptable ou les RH ne les ont pas validées. L'onglet de l'agent affiche « barème non confirmé » tant que c'est le cas.
+
+### Données de l'agent
+
+`DossierSocle`, un-à-un avec `Employee` (créé à la première saisie, pas pour tous les agents d'office) :
+
+- identifiants : `type_piece`, `numero_piece`, `numero_ipres`, `numero_css` (uniques quand renseignés, comparés sans espaces ni casse) ;
+- situation familiale : `situation` (célibataire, marié, divorcé, veuf : liste fermée, parce que la règle des parts en dépend), `conjoint_sans_revenu`, `enfants_a_charge`, `resident` (oui par défaut), `justificatifs_recus`, `justificatifs_le` ;
+- classification : `categorie`, `echelon` (doit appartenir à la catégorie), la convention se lisant par la catégorie ;
+- `history = HorillaAuditLog(...)`.
+
+`ContratSocle`, un-à-un avec `payroll.Contract` :
+
+- `type_contrat`, `fin_essai`, `contrat_precedent` (un autre contrat du même agent), `rang_renouvellement` (déduit de la chaîne des contrats précédents, pas saisi), `depose_inspection_le` ;
+- `history = HorillaAuditLog(...)`.
+
+Horilla garde ses propres champs (statut matrimonial, enfants, dates du contrat) : `jed_socle` ne les recopie pas et ne les modifie pas. Pour le veuvage, voir la question 7 de la fiche.
+
+## Fonctions pures (`jed_socle/regles.py`)
+
+- `parts_fiscales(situation, conjoint_sans_revenu, enfants_a_charge, resident, bareme) -> Decimal`
+- `parts_trimf(situation, conjoint_sans_revenu, resident, bareme) -> Decimal`
+- `anomalies_situation(...) -> list[str]` : conjoint sans revenu coché hors mariage, enfants négatifs, parts au-dessus de 1 sans justificatif.
+- `alertes_contrats(contrats, limites, aujourd_hui) -> list[Alerte]` : échéance de CDD, fin d'essai, durée d'un CDD au-delà du maximum, renouvellements au-delà du maximum, cumul des CDD au-delà du maximum.
+
+Elles ne lisent pas la base : les tests des neuf cas de la fiche et des contrôles de contrat tournent sans base de données.
+
+## Écrans
+
+1. Onglet « Dossier JED » sur la fiche de l'agent : identifiants, situation, parts du jour avec le barème utilisé, classification, contrats et alertes, historique. Visible et modifiable par les groupes « RH » et « Responsable RH » seulement ; la répartition plus fine des droits vient avec la tâche TR-04.
+2. Page « Alertes contrats » dans le menu JED : liste des alertes du jour, filtrable par type. La forme des alertes envoyées (notification, courriel) attend la question 5.
+3. Les listes et les tables datées s'éditent dans l'administration Django, accessible aux mêmes groupes.
+
+Libellés en anglais dans le code et traduits dans `jed_socle/locale/fr/`, comme les autres modules.
+
+## Commandes
+
+- `jed_socle_parametrage` : charge les listes et les tables datées depuis `data/parametres/`, avec `--simuler` ; une ligne existante n'est jamais écrasée sans le signaler.
+- `jed_socle_alertes` : affiche les alertes du jour (totaux et matricules seulement). Elle servira à la tâche planifiée une fois la question 5 tranchée.
+
+## Tests (écrits avant le code)
+
+| Fichier | Contenu |
+| --- | --- |
+| `tests/test_parts.py` | Les 9 cas de la fiche ; barème choisi selon la date ; aucun barème applicable |
+| `tests/test_contrats.py` | Contrôles 1 à 3 de la fiche, aux bornes (30 et 31 jours, 24 et 25 mois, 1 et 2 renouvellements) |
+| `tests/test_modeles.py` | Contrôles 4 à 6 et 8 : unicité IPRES et CSS, échelon hors catégorie, historique d'un changement de catégorie, barème daté |
+| `tests/test_vues.py` | Onglet visible pour les RH, refusé à un agent et à un responsable ; page des alertes |
+| `tests/test_parametrage.py` | Chargement des CSV, essai à blanc, relance sans changement |
+
+Ils tournent sous PostgreSQL (`test_horilla_db`, `--keepdb`) avec `--settings=jed_config.settings`.
+
+## Étapes, chacune terminée par des tests verts et un commit
+
+1. Tests des fonctions pures, puis `regles.py`.
+2. Modèles, migration initiale réversible, tests des modèles.
+3. Fichiers `data/parametres/`, commande de paramétrage et ses tests.
+4. Onglet de l'agent, page des alertes, administration, libellés français.
+5. Relecture par `jed-relecteur`, corrections.
+6. Avec l'accord du chef de projet : fusion, sauvegarde, `migrate`, paramétrage, redémarrage des services.
+7. Ensuite seulement : colonnes IPRES, CSS, pièce, catégorie et échelon ajoutées à l'import de `jed_reprise`.
+
+## Points d'attention relevés dans la base
+
+Comptes faits le 31 décembre 2026, lecture seule :
+
+- 105 contrats, tous « actifs », aucun avec une date de fin ; 79 agents actifs n'ont pas de contrat. Les alertes de CDD resteront vides tant que les contrats réels (type, dates, renouvellements) ne sont pas repris. Cette reprise est à prévoir avec les RH : elle n'est pas dans le classeur de complétude actuel.
+- 60 agents sont du type « Vacataire » et 3 « Stagiaire » : le type d'emploi de Horilla et le type de contrat de `jed_socle` sont deux informations distinctes ; aucune n'est déduite de l'autre sans règle écrite.
+- Aucun statut matrimonial n'a été saisi : les 184 agents ont la valeur par défaut de Horilla. La situation familiale de `jed_socle` partira donc de zéro, saisie par les RH avec justificatifs.
+
+## Ce que ce plan ne décide pas
+
+Les réponses aux neuf questions de la fiche. Le plan est construit pour qu'elles ne changent que le contenu des tables, sauf la question 6 (DP-06), qui ajouterait un modèle, et la question 5, qui ajouterait une tâche planifiée.
