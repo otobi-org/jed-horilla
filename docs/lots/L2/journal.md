@@ -215,3 +215,8 @@ Fait : aucun bloquant ; les deux points à corriger sont traités, avec leurs te
 - AC2-bis : le numéro de compte est comparé sans espaces ni casse aussi pour décider d'un écart ou d'un remplacement.
 - Mineurs : motif distinct pour une incohérence déjà présente dans Horilla ; classes de tests sans double exécution ; limites écrites dans le plan.
 Vérifié : 80 tests verts sous PostgreSQL, chacun exécuté une fois. Essai à blanc sur la base en service, modèle non rempli : 0 écart, 0 anomalie.
+
+### 2026-12-31 — jed-relecteur, puis Claude (session principale) — complétude : relecture finale
+Fait : relecture de 7a3b22e64 sans bloquant ni point à corriger. Mineur Mi1 traité : l'assertion du cas « entrée et naissance nouvelles incohérentes » fixe la donnée accusée (date_naissance).
+Vérifié : 80 tests verts sous PostgreSQL.
+Pour : fusion dans jedhr-20.

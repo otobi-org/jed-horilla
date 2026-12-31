@@ -457,7 +457,7 @@ class QuatriemeRelectureTests(PreparationComplements):
         self.modele()  # T-P-003 n'a ni entrée ni naissance
         self.remplir({"T-P-003": {"date_entree": "2012-01-01", "date_naissance": "2000-01-01"}})
         sortie = self.importer("--simuler")
-        self.assertRegex(sortie, r"T-P-003 date_(naissance|entree) : moins de 14 ans à la date d'entrée")
+        self.assertIn("T-P-003 date_naissance : moins de 14 ans à la date d'entrée", sortie)
 
     def test_incoherence_deja_en_base_dite_comme_telle(self):
         self.donner_naissance_en_base("T-P-002", date(2010, 1, 1))  # entrée 2015-06-01
