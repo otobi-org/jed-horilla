@@ -112,3 +112,14 @@ Comptes faits le 31 décembre 2026, lecture seule :
 ## Ce que ce plan ne décide pas
 
 Les réponses aux questions 1 à 5, 8 et 9 de la fiche. Le plan est construit pour qu'elles ne changent que le contenu des tables, sauf la question 5, qui ajouterait une tâche planifiée.
+
+## Écarts au plan et limites connues (mise en œuvre du 31 décembre 2026)
+
+1. **Délai d'alerte de fin d'essai.** Aucun cahier ne le fixe : le champ est vide au chargement, et sans délai aucune alerte d'essai n'est émise. Les RH le fixent dans les limites des contrats.
+2. **CDD actif sans date de fin.** Ajouté aux alertes : c'est un contrôle de qualité des données, pas une règle de droit. Sans date de fin, les limites du CDD ne peuvent pas être vérifiées.
+3. **Renouvellement.** Un contrat ne peut être renouvelé que par un seul contrat (relation un-à-un vers le contrat précédent) ; le rang se déduit de la chaîne.
+4. **Cumul des CDD.** Somme des jours de chaque CDD d'un agent, comparée au nombre de jours de la durée maximale comptée depuis le début de son premier CDD. Les CDD sans date de fin n'entrent pas dans le cumul.
+5. **TRIMF d'un non-résident.** La règle écrite ne parle pas de la résidence pour la TRIMF : elle est appliquée telle quelle (2 parts si marié avec conjoint sans revenu, 1 sinon), à faire confirmer avec la question 1.
+6. **Types de contrat.** Seul le CDD est marqué « durée limitée » ; journalier et saisonnier ne le sont pas, faute de règle écrite (question 4). Seule la prestation est marquée « sans bulletin » (cahier de paie : « Pas de bulletin ») ; le stage est à confirmer.
+7. **Édition des listes et des tables.** Elle passe par l'administration Django, qui exige un compte « membre du personnel » (`is_staff`) en plus des droits des groupes. Quels comptes RH l'obtiennent : à régler avec la tâche TR-04.
+8. **Alertes.** La page liste les contrats qui ont un complément `jed_socle` ; les contrats actifs sans type sont comptés à part, non contrôlés.
