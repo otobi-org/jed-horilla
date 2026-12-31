@@ -105,15 +105,19 @@ Seulement sur décision du chef de projet : tout ce qui a été saisi depuis la 
 
 Le chef de projet tranche aussi le code à servir : **le code d'aujourd'hui** (cas normal : on garde `jedhr-20` et on lance `migrate`, qui applique les migrations postérieures à la sauvegarde) ou **le code de la date de la sauvegarde** (si le code d'aujourd'hui est en cause ; commit dans `version.txt`, puis retour à `jedhr-20` plus tard, avec `migrate`). Si `version.txt` indique des fichiers modifiés non validés, le code servi ce jour-là n'est pas exactement ce commit.
 
-Depuis une sauvegarde du serveur, **bloc par bloc** : coller un bloc, lire sa sortie, ne passer au suivant que s'il a réussi. Ne pas utiliser `set -e` dans un terminal : à la première erreur, il ferme la session.
+Depuis une sauvegarde du serveur, **bloc par bloc**, tous dans le même terminal (les blocs utilisent les variables du bloc 0) : coller un bloc, lire sa sortie, ne passer au suivant que si son message témoin s'affiche. Ne pas utiliser `set -e` dans un terminal : à la première erreur, il ferme la session.
 
 ```bash
 # 0. Variables et vérification des fichiers. S'arrêter si sha256sum signale un fichier abîmé.
 J=/home/ongadmin/jed-horilla/scripts/exploitation/jed_sauvegarde.py
 C=/home/ongadmin/.config/jed-sauvegarde/config
 S=/home/ongadmin/sauvegardes/quotidiennes/horilla-AAAAMMJJ-HHMMSS
-cd /home/ongadmin/jed-horilla
-(cd $S && sha256sum -c SHA256SUMS) && test -f $S/media.tar.gz && echo "FICHIERS OK"
+H=/home/ongadmin/jed-horilla
+cd $H
+(cd $S && sha256sum -c SHA256SUMS) && echo "FICHIERS OK"
+# Aucun reste d'une restauration précédente : sinon, le chef de projet décide d'abord de son sort.
+sudo -u postgres psql -XAt -c "select count(*) from pg_database where datname = 'horilla_db_avant_restauration'"  # doit afficher 0
+test ! -e $H/media.avant_restauration && echo "PAS DE RESTE MEDIA"
 ```
 
 ```bash
@@ -124,14 +128,15 @@ sudo systemctl stop jed-sauvegarde.timer jed-restauration-essai.timer \
 ```
 
 ```bash
-# 2. Base : l'ancienne est renommée, pas supprimée.
-sudo -u postgres psql -c "ALTER DATABASE horilla_db RENAME TO horilla_db_avant_restauration;"
-sudo -u postgres createdb -O horilla_user horilla_db
-sudo -u postgres pg_restore --dbname horilla_db --role horilla_user --no-owner --exit-on-error < $S/horilla_db.dump \
+# 2. Base : l'ancienne est renommée, pas supprimée. Chaque commande ne part que si la précédente a réussi.
+sudo -u postgres psql -v ON_ERROR_STOP=1 -c "ALTER DATABASE horilla_db RENAME TO horilla_db_avant_restauration;" \
+  && RENOMMEE=oui && echo "BASE RENOMMÉE" \
+  && sudo -u postgres createdb -O horilla_user horilla_db \
+  && sudo -u postgres pg_restore --dbname horilla_db --role horilla_user --no-owner --exit-on-error < $S/horilla_db.dump \
   && echo "BASE RESTAURÉE"
 ```
 
-Si `BASE RESTAURÉE` ne s'affiche pas, ne pas continuer : voir « En cas d'échec » plus bas.
+Si `BASE RESTAURÉE` ne s'affiche pas, ne pas continuer. Si `BASE RENOMMÉE` ne s'est pas affiché non plus, la base en service n'a pas été touchée : relancer les services (dernière ligne du bloc 5) et prévenir le chef de projet. Sinon, voir « En cas d'échec » plus bas.
 
 ```bash
 # 3. Contrôle des lignes, avant migrate : quelques tables comparées à comptes.tsv.
@@ -142,12 +147,14 @@ done
 ```
 
 ```bash
-# 4. Fichiers déposés. Si media.avant_restauration existe déjà (restauration précédente), le renommer d'abord.
-test ! -e media.avant_restauration && mv media media.avant_restauration && tar -xzf $S/media.tar.gz && echo "MEDIA RESTAURÉ"
+# 4. Fichiers déposés.
+test ! -e $H/media.avant_restauration && mv $H/media $H/media.avant_restauration \
+  && tar -xzf $S/media.tar.gz -C $H && echo "MEDIA RESTAURÉ"
 ```
 
 ```bash
 # 5. Code (voir plus haut), puis :
+cd $H
 ./venv/bin/python manage.py migrate --settings=jed_config.settings
 ./venv/bin/python manage.py compilemessages --settings=jed_config.settings
 ./venv/bin/python manage.py collectstatic --noinput --settings=jed_config.settings
@@ -158,12 +165,25 @@ Le restaurateur passe par le compte `postgres` (`--role horilla_user` : les obje
 
 ### En cas d'échec : revenir à l'état d'avant
 
-Si l'étape 2 ou 4 échoue, revenir à la base et aux fichiers d'avant, puis relancer les services :
+**Base** (l'étape 2 a affiché `BASE RENOMMÉE` mais pas `BASE RESTAURÉE`, ou l'étape 5 a échoué) : la base en cours de restauration n'est supprimée que si le renommage de l'étape 2 a eu lieu dans ce terminal (`RENOMMEE=oui`) et que l'ancienne base existe bien.
 
 ```bash
-sudo -u postgres dropdb --if-exists --force horilla_db
-sudo -u postgres psql -c "ALTER DATABASE horilla_db_avant_restauration RENAME TO horilla_db;"
-test -d media.avant_restauration && rm -rf media && mv media.avant_restauration media   # seulement si l'étape 4 a commencé
+test "$RENOMMEE" = oui \
+  && test "$(sudo -u postgres psql -XAt -c "select count(*) from pg_database where datname = 'horilla_db_avant_restauration'")" = 1 \
+  && sudo -u postgres dropdb --if-exists --force horilla_db \
+  && sudo -u postgres psql -v ON_ERROR_STOP=1 -c "ALTER DATABASE horilla_db_avant_restauration RENAME TO horilla_db;" \
+  && echo "BASE D'AVANT REMISE"
+```
+
+**Fichiers** (seulement si l'étape 4 a été lancée, ou si l'étape 5 a échoué) :
+
+```bash
+test -d $H/media.avant_restauration && rm -rf $H/media && mv $H/media.avant_restauration $H/media && echo "MEDIA D'AVANT REMIS"
+```
+
+Puis, si le code a été changé à l'étape 5, revenir au code d'avant, et relancer :
+
+```bash
 sudo systemctl start horilla-web horilla-scheduler jed-sauvegarde.timer jed-restauration-essai.timer
 ```
 

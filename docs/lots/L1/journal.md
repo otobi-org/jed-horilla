@@ -14,3 +14,9 @@ Vérifié : 43 tests verts (JED_TESTS_COMPLETS=1, aucun sauté) ; vraie sauvegar
 Reste : copie hors machine (stockage Azure, jeton, clé publique), alerte par courriel, durée de conservation hors machine.
 Questions : chef de projet, voir ci-dessus.
 Pour : jed-relecteur, puis fusion.
+
+### 2026-12-31 — Claude (session principale) — sauvegardes, suite de la troisième relecture
+Fait : procédure de restauration — l'étape 2 enchaîne ses commandes (`&&`) et pose `RENOMMEE=oui` ; le retour arrière ne supprime `horilla_db` que si ce renommage a eu lieu et que `horilla_db_avant_restauration` existe ; contrôle préalable des restes d'une restauration précédente ; retour arrière des fichiers dans un bloc à part ; chemins absolus. Code : la sauvegarde est datée après l'attente du verrou ; un arrêt pendant l'attente du verrou est noté (essai) ; une sauvegarde interrompue est notée ; message « en attente » quand une autre opération tient le verrou.
+Vérifié : 45 tests verts (JED_TESTS_COMPLETS=1, aucun sauté). Étape 2 et retour arrière rejoués sur des bases jetables (noms substitués) dans trois cas : échec de createdb, dump abîmé, reste d'une restauration précédente ; la base témoin « en service » est intacte ou remise dans les trois cas. La sauvegarde et l'essai réels du commit précédent ont été faits sur horilla_db (lecture seule) et la base jetable jed_essai_restauration.
+Reste : copie hors machine (stockage Azure, jeton, clé publique), alerte par courriel, durée de conservation hors machine.
+Pour : jed-relecteur, puis fusion.
