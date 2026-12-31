@@ -31,3 +31,7 @@ Fait : fusion de lot-L1/sauvegardes dans jedhr-20 (ffb60309d), sans redémarrage
 Vérifié : 46 tests verts après fusion ; `systemctl list-timers 'jed-*'` montre les deux minuteurs ; premier essai lancé par systemd : succès, 489 tables, 0 écart. `etat` signale seulement « dernière sauvegarde non envoyée hors machine ».
 Reste : copie hors machine (stockage Azure, jeton SAS, clé publique GPG) ; alerte par courriel (destinataire) ; durée de conservation hors machine (90 jours proposés). jedhr-20 n'est pas poussé (dépôt public, décision en attente).
 Questions : chef de projet.
+
+### 2026-12-31 — Claude (session principale) — sauvegardes, approbation
+Fait : le chef de projet approuve les commits du lot, y compris les dernières corrections (69b552482) fusionnées sans cinquième relecture : exception à la règle 8 approuvée.
+Reste : pas de poussée vers origin tant que la décision sur le dépôt public n'est pas prise.
