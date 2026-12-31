@@ -21,6 +21,7 @@ APPLICATIONS_JED = [
     "jed_politiques",
     "jed_conges",
     "jed_reprise",
+    "jed_socle",
 ]
 
 # Les listes sont complétées sur place, sans en créer de nouvelles : des
