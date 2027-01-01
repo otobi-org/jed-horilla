@@ -90,7 +90,8 @@ class References:
     departement: dict = field(default_factory=dict)  # matricule -> département
     postes: dict = field(default_factory=dict)  # département -> intitulés des postes
     types_piece: dict = field(default_factory=dict)  # code ou libellé en minuscules -> code
-    categories: dict = field(default_factory=dict)  # code ou libellé en minuscules -> [CategorieRef]
+    categories: dict = field(default_factory=dict)  # code en minuscules -> [CategorieRef]
+    categories_libelle: dict = field(default_factory=dict)  # libellé en minuscules -> [CategorieRef]
 
 
 def forme_numero(numero):
@@ -287,12 +288,15 @@ def normaliser_socle(cases, refs, valeurs, anomalie):
             anomalie("classification", "échelon sans catégorie")
         # « Cadre » seul n'est pas contrôlé : il n'y a pas de catégorie à comparer.
         return
-    trouvees = refs.categories.get(cle_liste(categorie), [])
+    # Le code l'emporte sur le libellé, comme pour les échelons et les types de pièce.
+    trouvees, par = refs.categories.get(cle_liste(categorie), []), "code"
+    if not trouvees:
+        trouvees, par = refs.categories_libelle.get(cle_liste(categorie), []), "libellé"
     if not trouvees:
         anomalie("classification", "catégorie absente de la table des catégories")
         return
     if len(trouvees) > 1:
-        anomalie("classification", "catégorie ambiguë (même code dans plusieurs conventions)")
+        anomalie("classification", f"catégorie ambiguë (même {par} pour plusieurs catégories)")
         return
     ref = trouvees[0]
     if echelon and cle_liste(echelon) not in ref.echelons:

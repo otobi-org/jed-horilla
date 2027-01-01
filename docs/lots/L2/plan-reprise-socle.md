@@ -33,7 +33,7 @@ Un dossier JED absent est créé pour l'agent. Dans un dossier existant, la situ
 
 ### Option `--champs`
 
-Pour appliquer la décision 3, une anomalie sur un champ que `--champs` n'a pas retenu ne bloque plus l'import : avec `--champs ipres,css`, une catégorie inconnue n'annule rien. Ce changement vaut aussi pour les champs de Horilla. Les anomalies qui portent sur la ligne elle-même (matricule inconnu, inactif ou en double) bloquent toujours. Une anomalie sur « Situation matrimoniale » concerne `situation` et `situation_jed`.
+Pour appliquer la décision 3, une anomalie sur un champ que `--champs` n'a pas retenu ne bloque plus l'import ; elle reste dans le rapport, dans une section « Anomalies non bloquantes (champ non retenu) », pour que les RH corrigent aussi ces colonnes : avec `--champs ipres,css`, une catégorie inconnue n'annule rien. Ce changement vaut aussi pour les champs de Horilla. Les anomalies qui portent sur la ligne elle-même (matricule inconnu, inactif ou en double) bloquent toujours. Une anomalie sur « Situation matrimoniale » concerne `situation` et `situation_jed`.
 
 ## Contrôles
 
@@ -63,3 +63,10 @@ Les colonnes gardent leurs noms et leur ordre. Les champs du dossier JED déjà 
 - Le numéro de pièce n'est pas unique (deux agents ne devraient pas partager une pièce, mais aucune règle ne l'impose aujourd'hui).
 - La nationalité est un texte libre, sans liste.
 - Enfants à charge, conjoint sans revenu, résidence fiscale et justificatifs ne sont pas dans le classeur : saisie à l'écran.
+- Le matricule du registre est comparé tel quel (casse comprise), comme l'impose l'unicité du modèle ; l'IPRES et la CSS sont comparés sans espaces ni casse. Question au chef de projet : faut-il normaliser aussi le matricule du registre ?
+- Une catégorie, un échelon ou un type de pièce désactivé n'est pas pré-rempli dans le classeur : la case reste vide, et l'import ne change donc rien au dossier.
+- Une pièce incomplète en base (type sans numéro, ou l'inverse) est complétée si ce qui est en base concorde avec le fichier ; sinon c'est un écart.
+- La situation du dossier JED (marié ou divorcé) est pré-remplie dans la colonne « Situation matrimoniale » quand la fiche Horilla n'en a pas : au réimport, elle complète aussi la fiche Horilla (décision 1 : une seule case pour les deux).
+- Une catégorie se cherche d'abord par son code, puis par son libellé.
+- Un refus du dossier JED à l'enregistrement est signalé comme tel (« dossier JED refusé à l'enregistrement »), distinct d'un refus de Horilla.
+- Non couverts par un test automatique : l'application puis le retour arrière de la migration 0002 (vérifiés à la main sur la base de test) et une relecture en base qui diverge.

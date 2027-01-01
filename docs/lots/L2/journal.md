@@ -281,3 +281,9 @@ Vérifié : 215 tests de `jed_reprise` et `jed_socle` verts (tests écrits avant
 Reste : relecture ; mise en service (migration 0002) avec l'accord du chef de projet ; essai à blanc sur la base en service seulement après la migration.
 Questions : forme des numéros IPRES, CSS et de pièce (RH) ; définition de l'enfant à charge (RH) ; convention et catégories (RH, comptable).
 Pour : jed-relecteur, puis le chef de projet.
+
+### 2027-01-01 — Claude (session principale) — reprise du dossier JED : première relecture
+Fait : relecture sans point bloquant. Corrigé : les anomalies des champs écartés par `--champs` restent dans le rapport (section non bloquante) ; une référence désactivée n'est plus pré-remplie (le classeur renvoyé sans changement ne bloque plus) ; une catégorie se cherche par code avant le libellé ; une pièce incomplète en base est complétée ; un refus du dossier JED est dit comme tel. Plan : limites complétées.
+Vérifié : 221 tests de `jed_reprise` et `jed_socle` verts.
+Questions : normaliser le matricule du registre (casse) ? (chef de projet).
+Reste : relecture des corrections, puis accord du chef de projet pour la mise en service.

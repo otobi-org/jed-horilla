@@ -88,6 +88,14 @@ def forme(numero):
     return "".join((numero or "").split()).upper()
 
 
+class RefusDossier(Exception):
+    """Refus de DossierSocle.full_clean, distingué d'un refus des modèles de Horilla."""
+
+    def __init__(self, erreur):
+        super().__init__()
+        self.erreur = erreur
+
+
 class Annulation(Exception):
     """Lève pour annuler la transaction de l'essai à blanc."""
 
@@ -109,7 +117,7 @@ def references():
     for piece in TypePiece.objects.filter(actif=True):
         types_piece[cle_liste(piece.code)] = piece.code
         types_piece.setdefault(cle_liste(piece.libelle), piece.code)
-    categories = {}
+    categories, categories_libelle = {}, {}
     for categorie in Categorie.objects.filter(actif=True).prefetch_related("echelons"):
         echelons = {}
         for echelon in categorie.echelons.all():
@@ -117,10 +125,10 @@ def references():
                 echelons[cle_liste(echelon.code)] = echelon.pk
                 echelons.setdefault(cle_liste(echelon.libelle), echelon.pk)
         ref = CategorieRef(pk=categorie.pk, cadre=categorie.cadre, echelons=echelons)
-        for cle in {cle_liste(categorie.code), cle_liste(categorie.libelle)}:
-            categories.setdefault(cle, []).append(ref)
+        categories.setdefault(cle_liste(categorie.code), []).append(ref)
+        categories_libelle.setdefault(cle_liste(categorie.libelle), []).append(ref)
     return References(actifs=actifs, inactifs=inactifs - actifs, departement=departement, postes=postes,
-                      types_piece=types_piece, categories=categories)
+                      types_piece=types_piece, categories=categories, categories_libelle=categories_libelle)
 
 
 def liste_de_champs(valeur):
@@ -171,6 +179,7 @@ class Command(BaseCommand):
 
         refs = references()
         anomalies = []
+        self.non_bloquantes = []
         a_traiter = self.controler(lignes, refs, champs, remplacer, anomalies)
 
         bilan = {c: Counter() for c in champs}
@@ -216,7 +225,8 @@ class Command(BaseCommand):
             # Une anomalie sur un champ écarté par --champs ne bloque pas (décision du 1er janvier 2027 :
             # importer le reste sans la classification tant que la convention manque). Celles qui
             # portent sur la ligne elle-même (matricule) bloquent toujours.
-            anomalies.extend(d for d in defauts if concerne(d[1], champs))
+            for defaut in defauts:
+                (anomalies if concerne(defaut[1], champs) else self.non_bloquantes).append(defaut)
             a_traiter[badge] = {c: v for c, v in valeurs.items() if c in champs}
 
         infos = {
@@ -317,6 +327,9 @@ class Command(BaseCommand):
             with transaction.atomic():
                 self._appliquer(badge, valeurs, remplacer, bilan, ecarts)
             return
+        except RefusDossier as refus:
+            champs = ", ".join(sorted(getattr(refus.erreur, "message_dict", {}) or ["?"]))
+            anomalies.append((badge, "enregistrement", f"dossier JED refusé à l'enregistrement (champs : {champs})"))
         except ValidationError as erreur:
             champs = ", ".join(sorted(getattr(erreur, "message_dict", {}) or ["?"]))
             anomalies.append((badge, "enregistrement", f"refusé par Horilla (champs : {champs})"))
@@ -425,14 +438,20 @@ class Command(BaseCommand):
                     modifie = True
         if "piece" in valeurs:
             nouvelle = valeurs["piece"]
-            actuelle = None
-            if dossier.type_piece_id or dossier.numero_piece:
+            actuelle, absente = None, None
+            code_actuel = getattr(dossier.type_piece, "code", None)
+            if bool(dossier.type_piece_id) != bool(dossier.numero_piece) and (
+                    (code_actuel or nouvelle["type_piece"]) == nouvelle["type_piece"]
+                    and forme_numero(dossier.numero_piece or nouvelle["numero_piece"])
+                    == forme_numero(nouvelle["numero_piece"])):
+                absente = True  # pièce incomplète en base, et ce qui y est concorde : complétée
+            elif dossier.type_piece_id or dossier.numero_piece:
                 actuelle = {"type_piece": getattr(dossier.type_piece, "code", None),
                             "numero_piece": dossier.numero_piece}
                 if (actuelle["type_piece"] == nouvelle["type_piece"]
                         and forme_numero(actuelle["numero_piece"]) == forme_numero(nouvelle["numero_piece"])):
                     actuelle = nouvelle  # même pièce écrite autrement : inchangée
-            if decider("piece", actuelle, nouvelle):
+            if decider("piece", actuelle, nouvelle, absente=absente):
                 dossier.type_piece = TypePiece.objects.get(code=nouvelle["type_piece"])
                 dossier.numero_piece = nouvelle["numero_piece"]
                 modifie = True
@@ -456,7 +475,10 @@ class Command(BaseCommand):
                 modifie = True
 
         if modifie:
-            dossier.save()  # full_clean : un refus remonte en anomalie par appliquer()
+            try:
+                dossier.save()  # full_clean : un refus remonte en anomalie par appliquer()
+            except ValidationError as erreur:
+                raise RefusDossier(erreur) from None
 
     def banque(self, badge, agent, nouvelle, remplacer, bilan, ecarts):
         """Décision sous-champ par sous-champ : un sous-champ vide est complété, un différent est un écart."""
@@ -554,3 +576,7 @@ class Command(BaseCommand):
         ecrire(f"Anomalies : {len(anomalies)}")
         for badge, champ, motif in anomalies:
             ecrire(f"  {badge or '(sans matricule)'} {champ} : {motif}")
+        if self.non_bloquantes:
+            ecrire(f"Anomalies non bloquantes (champ non retenu) : {len(self.non_bloquantes)}")
+            for badge, champ, motif in self.non_bloquantes:
+                ecrire(f"  {badge or '(sans matricule)'} {champ} : {motif}")

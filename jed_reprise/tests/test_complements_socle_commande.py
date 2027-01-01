@@ -144,3 +144,44 @@ class ImportDossierJedTests(PreparationComplements):
         for champ in ("matricule_registre", "ipres", "css", "piece", "nationalite", "classification",
                       "situation_jed"):
             self.assertIn(f"{champ} : 0 complété(s), 1 inchangé(s), 0 écart(s)", sortie)
+
+    # --- relecture du 1er janvier 2027 ------------------------------------------
+
+    def test_champs_non_retenus_signales_sans_bloquer(self):
+        self.remplir({"T-P-002": {"ipres": "IP3", "date_entree": "pas une date", "responsable": "T-P-002"}})
+        sortie = self.importer("--champs", "ipres")
+        self.assertEqual(self.dossier_jed("T-P-002").numero_ipres, "IP3")
+        self.assertIn("Anomalies : 0", sortie)
+        self.assertIn("Anomalies non bloquantes (champ non retenu) : 2", sortie)
+        self.assertIn("T-P-002 date_entree", sortie)
+        self.assertIn("T-P-002 responsable", sortie)
+        self.assertNotIn("pas une date", sortie)
+
+    def test_reference_desactivee_non_pre_remplie(self):
+        self.convention()
+        DossierSocle.objects.create(employe=self.agent("T-P-002"), categorie=self.c1, type_piece=self.cni,
+                                    numero_piece="N-1")
+        Categorie.objects.filter(pk=self.c1.pk).update(actif=False)
+        TypePiece.objects.filter(pk=self.cni.pk).update(actif=False)
+        self.modele()
+        sortie = self.importer()
+        self.assertIn("Anomalies : 0", sortie)
+        dossier = self.dossier_jed("T-P-002")
+        self.assertEqual((dossier.categorie_id, dossier.type_piece_id), (self.c1.pk, self.cni.pk))
+
+    def test_piece_incomplete_en_base_est_completee(self):
+        DossierSocle.objects.create(employe=self.agent("T-P-002"), type_piece=self.cni)
+        self.remplir({"T-P-002": {"type_piece": "CNI", "numero_piece": "N-5"}})
+        self.assertIn("piece : 1 complété(s)", self.importer())
+        self.assertEqual(self.dossier_jed("T-P-002").numero_piece, "N-5")
+
+    def test_refus_du_dossier_dit_comme_tel(self):
+        from unittest import mock
+
+        from django.core.exceptions import ValidationError
+
+        self.remplir({"T-P-002": {"ipres": "IP4"}})
+        with mock.patch.object(DossierSocle, "full_clean", side_effect=ValidationError({"numero_ipres": "x"})):
+            sortie = self.importer("--simuler")
+        self.assertIn("T-P-002 enregistrement : dossier JED refusé à l'enregistrement (champs : numero_ipres)",
+                      sortie)

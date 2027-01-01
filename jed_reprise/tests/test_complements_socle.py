@@ -26,8 +26,13 @@ def references(**autres):
         types_piece={"cni": "CNI", "carte nationale d'identité": "CNI", "passeport": "PASSEPORT"},
         categories={
             "c1": [CategorieRef(pk=11, cadre=False, echelons={"1": 111, "2": 112})],
-            "catégorie fictive cadre": [CategorieRef(pk=12, cadre=True, echelons={"a": 121})],
+            "c5": [CategorieRef(pk=12, cadre=True, echelons={"a": 121})],
             "c9": [CategorieRef(pk=91, cadre=False, echelons={}), CategorieRef(pk=92, cadre=False, echelons={})],
+        },
+        categories_libelle={
+            "catégorie fictive cadre": [CategorieRef(pk=12, cadre=True, echelons={"a": 121})],
+            # Le libellé d'une autre catégorie égale le code « C1 » : le code l'emporte.
+            "c1": [CategorieRef(pk=13, cadre=False, echelons={})],
         },
         **autres,
     )
@@ -119,9 +124,13 @@ class ColonnesSocleTests(SimpleTestCase):
         # « Cadre » seul, sans catégorie : pas contrôlé, rien à importer.
         self.assertEqual(self.controle(cadre="oui"), ({}, []))
 
+    def test_le_code_l_emporte_sur_le_libelle(self):
+        valeurs, anomalies = self.controle(categorie="C1")
+        self.assertEqual((valeurs["classification"]["categorie"], anomalies), (11, []))
+
     def test_table_des_categories_vide(self):
         refs = references()
-        refs.categories = {}
+        refs.categories, refs.categories_libelle = {}, {}
         _v, anomalies = normaliser(ligne(categorie="C1"), refs, AUJOURD_HUI)
         self.assertEqual([c for _b, c, _m in anomalies], ["classification"])
 

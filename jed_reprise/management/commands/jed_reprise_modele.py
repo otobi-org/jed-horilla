@@ -39,7 +39,7 @@ MODE_D_EMPLOI = [
     "Une case laissée vide ne change rien. Les valeurs déjà dans Horilla sont pré-remplies : les contrôler, compléter ce qui manque.",
     "Une valeur différente de celle de Horilla n'est pas écrasée : elle est signalée et soumise au chef de projet.",
     "Dates : AAAA-MM-JJ (ou JJ/MM/AAAA). Responsable : son matricule. Poste : intitulé exact de la feuille Listes, dans le département de l'agent.",
-    "Situation matrimoniale : une valeur de la feuille Listes ; elle remplit aussi la situation du dossier JED. Veuvage : l'écrire dans « Remarques des RH », il se saisit à l'écran.",
+    "Situation matrimoniale : une valeur de la feuille Listes ; elle remplit à la fois la fiche Horilla et la situation du dossier JED (la situation déjà saisie dans le dossier JED est pré-remplie). Veuvage : l'écrire dans « Remarques des RH », il se saisit à l'écran.",
     "Nombre d'enfants : nombre entier. Il ne remplit pas les enfants à charge du dossier JED, qui se saisissent à l'écran.",
     "Banque : nom de la banque et numéro de compte ensemble ; agence et code banque si connus.",
     "Dossier JED : matricule du registre, N° IPRES, N° CSS, pièce d'identité (type de la feuille Listes et numéro ensemble), nationalité.",
@@ -64,19 +64,23 @@ def dans_le_depot(chemin):
 
 
 def valeurs_socle(dossier):
-    """Colonnes du dossier JED pré-remplies ; « célibataire » par défaut du modèle ne l'est pas."""
+    """
+    Colonnes du dossier JED pré-remplies. Une catégorie ou un type de pièce désactivé ne l'est
+    pas : l'import ne les connaît plus, et une case vide ne change rien au dossier.
+    """
     if dossier is None:
         return {cle: "" for cle in COLONNES_SOCLE}
-    categorie = dossier.categorie
+    categorie = dossier.categorie if dossier.categorie and dossier.categorie.actif else None
+    piece_active = dossier.type_piece and dossier.type_piece.actif
     return {
         "matricule_registre": texte(dossier.matricule_registre),
         "ipres": texte(dossier.numero_ipres),
         "css": texte(dossier.numero_css),
-        "type_piece": texte(getattr(dossier.type_piece, "code", None)),
-        "numero_piece": texte(dossier.numero_piece),
+        "type_piece": texte(dossier.type_piece.code) if piece_active else "",
+        "numero_piece": texte(dossier.numero_piece) if piece_active else "",
         "nationalite": texte(dossier.nationalite),
         "categorie": texte(getattr(categorie, "code", None)),
-        "echelon": texte(getattr(dossier.echelon, "code", None)),
+        "echelon": texte(dossier.echelon.code) if categorie and dossier.echelon and dossier.echelon.actif else "",
         "cadre": ("oui" if categorie.cadre else "non") if categorie else "",
     }
 
