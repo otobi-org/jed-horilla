@@ -120,7 +120,7 @@ class EcransTests(PreparationEcrans):
         donnees = {"situation": regles.MARIE, "enfants_a_charge": "1", "resident": "on", "numero_ipres": "ip 1"}
         reponse = self.client.post(url, donnees)
         self.assertEqual(reponse.status_code, 302)
-        dossier = DossierSocle.objects.get(employe=self.gardien)
+        dossier = DossierSocle.objects.get(employe_id=self.gardien.pk)
         self.assertEqual((dossier.situation, dossier.enfants_a_charge, dossier.numero_ipres), (regles.MARIE, 1, "IP1"))
         donnees["enfants_a_charge"] = "3"
         self.client.post(url, donnees)
@@ -137,7 +137,7 @@ class EcransTests(PreparationEcrans):
         reponse = self.client.post(url, {"situation": regles.CELIBATAIRE, "enfants_a_charge": "0",
                                          "resident": "on", "numero_css": "c 1"})
         self.assertEqual(reponse.status_code, 200)
-        self.assertFalse(DossierSocle.objects.filter(employe=self.gardien).exists())
+        self.assertFalse(DossierSocle.objects.filter(employe_id=self.gardien.pk).exists())
 
     def test_rh_complete_un_contrat_et_voit_l_alerte(self):
         from payroll.models.models import Contract
@@ -150,7 +150,7 @@ class EcransTests(PreparationEcrans):
         url = reverse("jed-socle-contrat", kwargs={"pk": contrat.pk})
         reponse = self.client.post(url, {"type_contrat": self.cdd.pk})
         self.assertEqual(reponse.status_code, 302)
-        self.assertTrue(ContratSocle.objects.filter(contrat=contrat, type_contrat=self.cdd).exists())
+        self.assertTrue(ContratSocle.objects.filter(contrat_id=contrat.pk, type_contrat=self.cdd).exists())
         page = self.client.get(reverse("jed-socle-alertes"))
         self.assertEqual(page.status_code, 200)
         self.assertContains(page, "T-GOR")
@@ -185,7 +185,7 @@ class EcransTests(PreparationEcrans):
         reponse = self.client.post(reverse("jed-socle-modifier", kwargs={"pk": self.gardien.pk}),
                                    {"situation": regles.VEUF, "enfants_a_charge": "1", "resident": "on"})
         self.assertEqual(reponse.status_code, 302)
-        self.assertEqual(DossierSocle.objects.get(employe=self.gardien).situation, regles.VEUF)
+        self.assertEqual(DossierSocle.objects.get(employe_id=self.gardien.pk).situation, regles.VEUF)
 
     def test_contrat_d_un_agent_refuse_hors_rh(self):
         from payroll.models.models import Contract
@@ -231,17 +231,55 @@ class CloisonTests(PreparationEcrans):
         dossier.save()  # une seconde ligne d'historique
 
     def test_aucune_relation_de_horilla_vers_jed_socle(self):
+        """Relations cachées comprises : l'ORM suit aussi une relation related_name="+" (nom « + »)."""
         from django.apps import apps
 
         chemins = []
         for modele in apps.get_models(include_auto_created=True):
             if modele._meta.app_label == "jed_socle":
                 continue
-            for champ in modele._meta.get_fields():
+            for champ in modele._meta.get_fields(include_hidden=True):
                 cible = getattr(champ, "related_model", None)
                 if cible is not None and not isinstance(cible, str) and cible._meta.app_label == "jed_socle":
                     chemins.append(f"{modele._meta.label}.{champ.name}")
         self.assertEqual(chemins, [])
+
+    def test_les_chemins_caches_ne_menent_pas_au_dossier(self):
+        from django.contrib.auth import get_user_model
+        from django.core.exceptions import FieldError
+
+        User = get_user_model()
+
+        from payroll.models.models import Contract
+
+        for modele, chemin in ((Employee, "+__numero_ipres"), (Employee, "+__history_set__numero_ipres"),
+                               (Contract, "+__fin_essai"), (User, "+__numero_ipres"),
+                               (User, "employee_get__+__numero_ipres")):
+            with self.subTest(modele=modele.__name__, chemin=chemin):
+                try:
+                    valeurs = [str(v) for v in modele.objects.all().values_list(chemin, flat=True)]
+                except FieldError:
+                    continue
+                self.assertFalse(any("IPRESSECRET" in v for v in valeurs), valeurs)
+                self.fail(f"{modele.__name__}.{chemin} est un chemin valide")
+
+    def test_suppression_du_contrat_puis_de_l_agent_supprime_les_complements(self):
+        dossier = DossierSocle.objects.get()
+        from payroll.models.models import Contract
+
+        contrat = Contract.objects.create(contract_name="Contrat fictif", employee_id=self.gardien,
+                                          contract_start_date=date(2026, 1, 1), wage=1000, contract_status="active")
+        ContratSocle.objects.create(contrat=contrat, type_contrat=self.cdd)
+        contrat.delete()  # Horilla protège l'agent tant qu'il a un contrat
+        self.assertFalse(ContratSocle.objects.exists())
+        self.gardien.delete()
+        self.assertFalse(DossierSocle.objects.filter(pk=dossier.pk).exists())
+
+    def test_identifiant_inconnu_refuse(self):
+        from django.core.exceptions import ValidationError
+
+        with self.assertRaises(ValidationError):
+            DossierSocle.objects.create(employe_id=10**9)
 
     def contenu(self, reponse):
         return b"".join(reponse.streaming_content) if getattr(reponse, "streaming", False) else reponse.content
@@ -254,7 +292,10 @@ class CloisonTests(PreparationEcrans):
         for parametres in ({"field": "dossier_socle__numero_ipres"},
                            {"nested_fields": "dossier_socle__numero_ipres"},
                            {"orderby": "dossier_socle__numero_ipres"},
-                           {"field": "contract_set__contrat_socle__fin_essai"}):
+                           {"field": "contract_set__contrat_socle__fin_essai"},
+                           {"field": "+__numero_ipres"},
+                           {"orderby": "+__numero_ipres"},
+                           {"field": "+__history_set__numero_ipres"}):
             with self.subTest(parametres=parametres):
                 reponse = client.get(reverse("employees-list"), parametres, HTTP_HX_REQUEST="true")
                 self.assertNotIn(b"IPRESSECRET", self.contenu(reponse))
@@ -294,3 +335,4 @@ class CloisonTests(PreparationEcrans):
         noms = [f.name for f in DossierSocle.history.model._meta.get_fields()]
         self.assertNotIn("history_tags", noms)
         self.assertEqual(DossierSocle.objects.get().history_set.count(), 2)
+

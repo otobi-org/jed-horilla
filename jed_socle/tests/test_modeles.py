@@ -72,7 +72,7 @@ class Preparation(TestCase):
 class IdentifiantsTests(Preparation):
     def test_ipres_unique_sans_espaces_ni_casse(self):
         DossierSocle.objects.create(employe=self.alpha, numero_ipres="ab 123")
-        self.assertEqual(DossierSocle.objects.get(employe=self.alpha).numero_ipres, "AB123")
+        self.assertEqual(DossierSocle.objects.get(employe_id=self.alpha.pk).numero_ipres, "AB123")
         with self.assertRaises(ValidationError) as erreur:
             DossierSocle.objects.create(employe=self.bravo, numero_ipres="AB123 ")
         self.assertIn("numero_ipres", erreur.exception.message_dict)
@@ -248,7 +248,7 @@ class ContratsTests(Preparation):
         c2 = self.contrat(self.alpha, date(2026, 1, 1), date(2027, 6, 30), nom="C2")
         ContratSocle.objects.create(contrat=c1, type_contrat=self.cdd)
         s2 = ContratSocle.objects.create(contrat=c2, type_contrat=self.cdd, contrat_precedent=c1)
-        ContratSocle.objects.filter(contrat=c1).update(contrat_precedent=c2)  # boucle forcée en base
+        ContratSocle.objects.filter(contrat_id=c1.pk).update(contrat_precedent_id=c2.pk)  # boucle forcée en base
         self.assertIsNone(ContratSocle.objects.get(pk=s2.pk).rang_renouvellement)
         alertes_du_jour(date(2027, 1, 15))
 
@@ -258,7 +258,7 @@ class ContratsTests(Preparation):
         ContratSocle.objects.create(contrat=c1, type_contrat=self.cdd)
         ContratSocle.objects.create(contrat=c2, type_contrat=self.cdd, contrat_precedent=c1)
         c1.delete()
-        self.assertIsNone(ContratSocle.objects.get(contrat=c2).contrat_precedent)
+        self.assertIsNone(ContratSocle.objects.get(contrat_id=c2.pk).contrat_precedent)
 
     def test_brouillon_ignore(self):
         limites()

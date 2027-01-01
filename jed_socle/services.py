@@ -59,23 +59,29 @@ def alertes_du_jour(jour=None):
 
     jour = jour or date.today()
     limites = limites_du(jour)
-    complements = (ContratSocle.objects.select_related("contrat__employee_id", "type_contrat",
-                                                      "contrat_precedent")
-                   .filter(contrat__employee_id__is_active=True)
-                   .exclude(contrat__contract_status="draft"))
-    lus = [
-        regles.ContratLu(
-            ident=c.contrat_id,
-            agent=c.contrat.employee_id.badge_id or f"agent {c.contrat.employee_id_id}",
-            debut=c.contrat.contract_start_date,
-            fin=c.contrat.contract_end_date,
-            duree_limitee=c.type_contrat.duree_limitee,
-            actif=c.contrat.contract_status == "active",
-            fin_essai=c.fin_essai,
-            rang_renouvellement=c.rang_renouvellement or 0,
-        )
-        for c in complements
-    ]
+    complements = list(ContratSocle.objects.select_related("type_contrat"))
+    contrats = {
+        c.pk: c
+        for c in Contract.objects.entire()
+        .filter(pk__in=[x.contrat_id for x in complements], employee_id__is_active=True)
+        .exclude(contract_status="draft")
+        .select_related("employee_id")
+    }
+    lus = []
+    for x in complements:
+        c = contrats.get(x.contrat_id)
+        if c is None:
+            continue
+        lus.append(regles.ContratLu(
+            ident=c.pk,
+            agent=c.employee_id.badge_id or f"agent {c.employee_id_id}",
+            debut=c.contract_start_date,
+            fin=c.contract_end_date,
+            duree_limitee=x.type_contrat.duree_limitee,
+            actif=c.contract_status == "active",
+            fin_essai=x.fin_essai,
+            rang_renouvellement=x.rang_renouvellement or 0,
+        ))
     sans_type = (Contract.objects.entire().filter(employee_id__is_active=True, contract_status="active")
                  .exclude(pk__in=ContratSocle.objects.values("contrat_id")).count())
     alertes = regles.alertes_contrats(lus, limites.vers_regle(), jour)

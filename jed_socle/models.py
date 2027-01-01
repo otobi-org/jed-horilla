@@ -3,13 +3,18 @@ Modèles de jed_socle : listes modifiables, tables datées, dossier de l'agent e
 complément de son contrat. Les tables de Horilla ne sont pas modifiées : tout
 se rattache par des relations un-à-un.
 
-Cloison : aucune table de Horilla n'a de relation vers jed_socle. Les liens vont
-seulement de jed_socle vers Horilla, sans relation inverse (related_name="+"),
-et les historiques n'ont pas d'étiquettes d'audit (pas de HorillaAuditInfo, dont
-la relation history_tags créerait un chemin depuis AuditTag). Ainsi, aucun
-écran générique de Horilla qui accepte un chemin de champ choisi par le client
-(export, regroupement, tri, filtres, API) ne peut atteindre le dossier JED en
-partant d'un modèle de Horilla. Un test le vérifie sur tous les modèles.
+Cloison : aucun champ relationnel Django ne relie jed_socle à Horilla. Même
+cachée (related_name="+"), une clé étrangère crée côté Horilla une relation
+inverse que l'ORM sait suivre (sous le nom « + ») : un écran générique de
+Horilla qui accepte un chemin de champ choisi par le client (export,
+regroupement, tri, filtres, API) pourrait alors atteindre le dossier JED en
+partant d'un agent, d'un contrat ou d'un compte. Le dossier garde donc de
+simples identifiants (employe_id, contrat_id, contrat_precedent_id) ; les
+contraintes de clé étrangère et la suppression en cascade sont posées en base
+par la migration, hors de l'ORM. Les historiques gardent l'identifiant de
+l'auteur (history_user_id), sans clé vers les comptes, et n'ont pas
+d'étiquettes d'audit (pas de HorillaAuditInfo). Un test vérifie sur tous les
+modèles installés, relations cachées comprises, qu'aucun ne mène à jed_socle.
 """
 
 from django.core.exceptions import ValidationError
@@ -18,6 +23,11 @@ from django.utils.translation import gettext_lazy as _
 
 from horilla_audit.models import HorillaAuditLog
 from jed_socle import regles
+
+def _auteur():
+    """Identifiant de l'auteur d'une ligne d'historique, sans clé vers les comptes."""
+    return models.PositiveBigIntegerField(null=True, blank=True)
+
 
 # --- listes modifiables -------------------------------------------------------
 
@@ -156,7 +166,7 @@ class BaremeParts(TableDatee):
     trimf_marie_conjoint_sans_revenu = models.DecimalField(_("TRIMF: married, spouse without income"), **_parts())
     trimf_autres = models.DecimalField(_("TRIMF: all other cases"), **_parts())
 
-    history = HorillaAuditLog(related_name="history_set")
+    history = HorillaAuditLog(related_name="history_set", history_user_id_field=_auteur())
 
     class Meta(TableDatee.Meta):
         verbose_name = _("Tax shares scale")
@@ -174,7 +184,7 @@ class LimitesContrat(TableDatee):
     alerte_essai_jours = models.PositiveSmallIntegerField(_("Alert before end of probation (days)"), null=True, blank=True,
                                                           help_text=_("Empty: no probation alert."))
 
-    history = HorillaAuditLog(related_name="history_set")
+    history = HorillaAuditLog(related_name="history_set", history_user_id_field=_auteur())
 
     class Meta(TableDatee.Meta):
         verbose_name = _("Contract limits")
@@ -185,6 +195,42 @@ class LimitesContrat(TableDatee):
 
 
 # --- dossier de l'agent -------------------------------------------------------
+
+
+def _employe(pk):
+    from employee.models import Employee
+
+    return Employee.objects.entire().filter(pk=pk).first() if pk else None
+
+
+def _contrat(pk):
+    from payroll.models.models import Contract
+
+    return Contract.objects.entire().filter(pk=pk).first() if pk else None
+
+
+def Reference(attribut, lire):
+    """
+    Propriété qui lit et écrit un objet de Horilla par son identifiant, sans
+    champ relationnel : `dossier.employe` relit l'agent, `dossier.employe = x`
+    pose `employe_id`. Utilisable aussi en argument du constructeur (Django
+    accepte les propriétés).
+    """
+    cache = f"_cache_{attribut}"
+
+    def lire_objet(instance):
+        pk = getattr(instance, attribut)
+        objet = instance.__dict__.get(cache)
+        if objet is None or objet.pk != pk:
+            objet = lire(pk)
+            instance.__dict__[cache] = objet
+        return objet
+
+    def ecrire_objet(instance, objet):
+        setattr(instance, attribut, objet.pk if objet is not None else None)
+        instance.__dict__[cache] = objet
+
+    return property(lire_objet, ecrire_objet)
 
 
 def forme(numero):
@@ -203,8 +249,8 @@ class DossierSocle(models.Model):
         (regles.VEUF, _("Widowed")),
     ]
 
-    employe = models.OneToOneField("employee.Employee", models.CASCADE, related_name="+",
-                                   verbose_name=_("Employee"))
+    employe_id = models.PositiveBigIntegerField(_("Employee"), unique=True)
+    employe = Reference("employe_id", _employe)
     type_piece = models.ForeignKey(TypePiece, models.PROTECT, null=True, blank=True,
                                    verbose_name=_("Identity document type"))
     numero_piece = models.CharField(_("Identity document number"), max_length=50, blank=True)
@@ -224,7 +270,7 @@ class DossierSocle(models.Model):
     echelon = models.ForeignKey(Echelon, models.PROTECT, null=True, blank=True,
                                 verbose_name=_("Step (échelon)"))
 
-    history = HorillaAuditLog(related_name="history_set")
+    history = HorillaAuditLog(related_name="history_set", history_user_id_field=_auteur())
 
     class Meta:
         verbose_name = _("JED record")
@@ -245,6 +291,8 @@ class DossierSocle(models.Model):
         self.numero_ipres = forme(self.numero_ipres)
         self.numero_css = forme(self.numero_css)
         erreurs = {}
+        if self.employe is None:
+            erreurs["employe_id"] = _("Unknown employee.")
         if self.echelon_id and self.echelon.categorie_id != self.categorie_id:
             erreurs["echelon"] = _("This step does not belong to the selected category.")
         if self.justificatifs_le and not self.justificatifs_recus:
@@ -258,16 +306,16 @@ class DossierSocle(models.Model):
 
 
 class ContratSocle(models.Model):
-    contrat = models.OneToOneField("payroll.Contract", models.CASCADE, related_name="+",
-                                   verbose_name=_("Contract"))
+    contrat_id = models.PositiveBigIntegerField(_("Contract"), unique=True)
+    contrat = Reference("contrat_id", _contrat)
     type_contrat = models.ForeignKey(TypeContrat, models.PROTECT, verbose_name=_("Contract type"))
     fin_essai = models.DateField(_("End of probation"), null=True, blank=True)
-    contrat_precedent = models.OneToOneField("payroll.Contract", models.SET_NULL, null=True, blank=True,
-                                             related_name="+",
-                                             verbose_name=_("Previous contract"))
+    contrat_precedent_id = models.PositiveBigIntegerField(_("Previous contract"), null=True, blank=True,
+                                                          unique=True)
+    contrat_precedent = Reference("contrat_precedent_id", _contrat)
     depose_inspection_le = models.DateField(_("Filed with the labour inspectorate on"), null=True, blank=True)
 
-    history = HorillaAuditLog(related_name="history_set")
+    history = HorillaAuditLog(related_name="history_set", history_user_id_field=_auteur())
 
     class Meta:
         verbose_name = _("JED contract details")
@@ -285,7 +333,7 @@ class ContratSocle(models.Model):
                 raise ValidationError({"contrat_precedent": _("The chain of previous contracts loops.")})
             vus.add(courant.pk)
             precedents.append(courant)
-            suite = ContratSocle.objects.filter(contrat=courant).first()
+            suite = ContratSocle.objects.filter(contrat_id=courant.pk).first()
             courant = suite.contrat_precedent if suite else None
         return precedents
 
@@ -301,8 +349,12 @@ class ContratSocle(models.Model):
             return None
 
     def clean(self):
+        if self.contrat is None:
+            raise ValidationError({"contrat_id": _("Unknown contract.")})
         erreurs = {}
-        if self.contrat_precedent_id:
+        if self.contrat_precedent_id and self.contrat_precedent is None:
+            erreurs["contrat_precedent"] = _("Unknown contract.")
+        elif self.contrat_precedent_id:
             if self.contrat_precedent_id == self.contrat_id:
                 erreurs["contrat_precedent"] = _("A contract cannot follow itself.")
             elif self.contrat_precedent.employee_id_id != self.contrat.employee_id_id:

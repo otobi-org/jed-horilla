@@ -246,6 +246,13 @@ Pour : jed-relecteur, puis le chef de projet.
 
 ### 2027-01-01 — Claude (session principale) — jed_socle : troisième relecture, cloison structurelle
 Fait : la troisième relecture a trouvé un contournement du filtrage des paramètres (sous-requête interne des démissions qui reprend l'en-tête `HX-Current-URL`, `offboarding/views.py`), plus deux chemins non exploitables (chaînes décodées par Horilla, étiquettes d'audit des historiques). Changement d'approche : plus aucune relation de Horilla vers `jed_socle` (`related_name="+"` sur les liens vers l'agent, le contrat et le contrat précédent ; historiques sans `HorillaAuditInfo`). Filtrage des paramètres et ajout à `_EXPORT_SENSITIVE_PARTS` retirés ; reste l'intergiciel qui refuse l'export direct d'un modèle `jed_socle` hors RH. Migration régénérée (toujours une seule, jamais appliquée en service). Plan, point 9, réécrit.
-Vérifié : 99 tests de `jed_socle` verts, dont un test qui parcourt tous les modèles installés et échoue si l'un d'eux a une relation interrogeable vers `jed_socle` ; suites `jed_*`, `employee`, `payroll`, `horilla_views`, `offboarding` : 1 971 tests verts (1 échec attendu, marqué par Horilla).
+Vérifié : 99 tests de `jed_socle` verts, dont un test qui parcourt tous les modèles installés (rectifié par la quatrième relecture : il ne voyait pas les relations cachées, voir l'entrée suivante) ; suites `jed_*`, `employee`, `payroll`, `horilla_views`, `offboarding` : 1 971 tests verts (1 échec attendu, marqué par Horilla).
 Reste : quatrième relecture ; accord du chef de projet pour la mise en service.
+Pour : jed-relecteur, puis le chef de projet.
+
+### 2027-01-01 — Claude (session principale) — jed_socle : quatrième relecture, plus aucune relation Django vers Horilla
+Fait : la quatrième relecture a montré qu'une clé étrangère cachée reste suivie par l'ORM sous le nom « + » ; vérifié par un test (`Employee.objects.values_list("+__numero_ipres")` rendait le numéro IPRES). Correction : plus aucun champ relationnel vers Horilla ; identifiants `employe_id`, `contrat_id`, `contrat_precedent_id` relus par des propriétés ; contraintes de clé étrangère posées en base par `RunSQL` réversible (cascade, mise à vide) ; auteur des historiques en `history_user_id` sans clé vers les comptes. Test de cloison étendu aux relations cachées, test des chemins « + » depuis l'agent, le contrat et le compte, test de suppression en cascade. Plan, point 9, réécrit.
+Vérifié : 102 tests de `jed_socle` verts ; migration défaite puis réappliquée sur la base de test, les trois contraintes présentes après application, aucune table après retour arrière.
+Vérifié aussi : suites `jed_*`, `employee`, `payroll`, `horilla_views`, `offboarding` : 1 974 tests verts (1 échec attendu, marqué par Horilla).
+Reste : cinquième relecture, accord du chef de projet.
 Pour : jed-relecteur, puis le chef de projet.

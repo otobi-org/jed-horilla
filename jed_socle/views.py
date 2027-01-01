@@ -62,7 +62,7 @@ def _historique(objet, quoi):
     """
     if objet is None:
         return []
-    lignes = list(objet.history_set.select_related("history_user").order_by("-history_date", "-history_id"))
+    lignes = list(objet.history_set.order_by("-history_date", "-history_id"))
     noms = {f.name: f.verbose_name for f in type(objet)._meta.fields}
     resultat = []
     for i, ligne in enumerate(lignes):
@@ -84,7 +84,7 @@ def onglet_socle(request, pk, *args, **kwargs):
     from payroll.models.models import Contract
 
     employe = _employe(pk)
-    dossier = DossierSocle.objects.filter(employe=employe).select_related(
+    dossier = DossierSocle.objects.filter(employe_id=employe.pk).select_related(
         "type_piece", "categorie__convention", "echelon").first()
     parts, erreur_bareme = None, None
     if dossier is not None:
@@ -95,7 +95,7 @@ def onglet_socle(request, pk, *args, **kwargs):
     contrats = []
     historique = _historique(dossier, _("JED record"))
     for c in Contract.objects.entire().filter(employee_id=employe).order_by("-contract_start_date"):
-        complement = ContratSocle.objects.filter(contrat=c).select_related("type_contrat").first()
+        complement = ContratSocle.objects.filter(contrat_id=c.pk).select_related("type_contrat").first()
         contrats.append({"contrat": c, "complement": complement,
                          "rang": complement.rang_renouvellement if complement else None})
         historique += _historique(complement, f"{_('Contract')} « {c.contract_name} »")
@@ -119,7 +119,7 @@ def modifier(request, pk):
     if not droits.peut_modifier(request.user):
         raise PermissionDenied
     employe = _employe(pk)
-    dossier = DossierSocle.objects.filter(employe=employe).first() or DossierSocle(employe=employe)
+    dossier = DossierSocle.objects.filter(employe_id=employe.pk).first() or DossierSocle(employe=employe)
     formulaire = DossierForm(request.POST or None, instance=dossier)
     if request.method == "POST" and formulaire.is_valid():
         formulaire.save()
@@ -139,7 +139,7 @@ def contrat(request, pk):
     from payroll.models.models import Contract
 
     objet = get_object_or_404(Contract.objects.entire().select_related("employee_id"), pk=pk)
-    complement = ContratSocle.objects.filter(contrat=objet).first()
+    complement = ContratSocle.objects.filter(contrat_id=objet.pk).first()
     formulaire = ContratForm(request.POST or None, instance=complement, contrat=objet)
     if request.method == "POST" and formulaire.is_valid():
         formulaire.save()

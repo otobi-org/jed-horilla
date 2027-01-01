@@ -14,7 +14,7 @@ def _actifs(champ, modele, actuel):
 class DossierForm(forms.ModelForm):
     class Meta:
         model = DossierSocle
-        exclude = ["employe"]
+        exclude = ["employe_id"]
         widgets = {"justificatifs_le": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")}
 
     def __init__(self, *args, **kwargs):
@@ -29,13 +29,18 @@ class DossierForm(forms.ModelForm):
 
 
 class ContratForm(forms.ModelForm):
+    contrat_precedent = forms.TypedChoiceField(label=ContratSocle._meta.get_field("contrat_precedent_id").verbose_name,
+                                               coerce=int, required=False, empty_value=None)
+
     class Meta:
         model = ContratSocle
-        exclude = ["contrat"]
+        exclude = ["contrat_id", "contrat_precedent_id"]
         widgets = {
             "fin_essai": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "depose_inspection_le": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
         }
+
+    field_order = ["type_contrat", "fin_essai", "contrat_precedent", "depose_inspection_le"]
 
     def __init__(self, *args, contrat, **kwargs):
         super().__init__(*args, **kwargs)
@@ -43,8 +48,14 @@ class ContratForm(forms.ModelForm):
 
         self.instance.contrat = contrat
         _actifs(self.fields["type_contrat"], TypeContrat, self.instance.type_contrat_id)
-        self.fields["contrat_precedent"].queryset = (
-            Contract.objects.entire().filter(employee_id=contrat.employee_id).exclude(pk=contrat.pk)
-            .order_by("-contract_start_date"))
+        autres = (Contract.objects.entire().filter(employee_id=contrat.employee_id).exclude(pk=contrat.pk)
+                  .order_by("-contract_start_date"))
+        self.fields["contrat_precedent"].choices = [("", "---------")] + [(c.pk, str(c)) for c in autres]
+        self.initial.setdefault("contrat_precedent", self.instance.contrat_precedent_id)
         for champ in self.fields.values():
             champ.widget.attrs.setdefault("class", "oh-input w-100")
+
+    def clean(self):
+        donnees = super().clean()
+        self.instance.contrat_precedent_id = donnees.get("contrat_precedent")
+        return donnees
