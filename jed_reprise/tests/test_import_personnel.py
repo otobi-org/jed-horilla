@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from io import StringIO
 from pathlib import Path
 
+from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
@@ -343,7 +344,7 @@ class RelectureImportTests(ImportPersonnelTests):
         second = self.ligne(contenu, "Contrats", "T-S03", 1)
         contenu["Contrats"][1].remove(second)
         message = self.echec(contenu=contenu)
-        self.assertIn("T-S03 contrats : contrat en cours dans Horilla absent du fichier", message)
+        self.assertIn("T-S03 contrats : contrat en cours dans Horilla du", message)
         self.assertEqual([c.contract_status for c in contrats("T-S03")], ["expired", "active"])
 
     # C2 : date de début corrigée au second import : le même contrat est réécrit.
@@ -377,7 +378,8 @@ class RelectureImportTests(ImportPersonnelTests):
         message = self.echec()
         self.assertIn("11 agents à désactiver", message)
         self.assertTrue(Employee.objects.get(badge_id="T-X00").is_active)
-        self.assertIn("anomalie", self.echec("--desactivations", "10").lower())
+        self.assertIn("10 annoncé(s) par --desactivations, 11 agents à désactiver",
+                      self.echec("--desactivations", "10"))
         rapport = self.importer("--desactivations", "11")
         self.assertIn("Agents désactivés : 11", rapport)
 
@@ -404,12 +406,19 @@ class RelectureImportTests(ImportPersonnelTests):
 
     # C6 : tout ou rien quand un agent est refusé pendant l'écriture, après d'autres.
     def test_refus_pendant_l_ecriture_annule_tout(self):
-        contenu = self.contenu()
-        self.ligne(contenu, "Agents", "T-S13")["Téléphone"] = "+221" + "0" * 60
-        message = self.echec(contenu=contenu)
-        self.assertIn("T-S13", message)
+        # T-S13, dernier du fichier, est refusé à l'étape des contrats (contrat en cours absent du fichier),
+        # après la création de T-S01 (étape 1) ; la désactivation de T-S14 (étape 3) est annulée aussi.
+        for debut, fin, statut in ((jour(-1000), jour(-900), "expired"), (jour(-50), None, "active")):
+            contrat = Contract.objects.create(contract_name="Écran", employee_id=self.mike, wage=0,
+                                              contract_start_date=debut, contract_end_date=fin,
+                                              contract_status=statut)
+            ContratSocle.objects.create(contrat=contrat, type_contrat=TypeContrat.objects.get(code="CDI"))
+        message = self.echec()
+        self.assertIn("T-S13 contrats : contrat en cours dans Horilla", message)
         self.assertFalse(Employee.objects.entire().filter(badge_id="T-S01").exists())
-        self.assertTrue(Employee.objects.get(badge_id="T-S14").is_active)
+        november = Employee.objects.entire().get(badge_id="T-S14")
+        self.assertTrue(november.is_active)
+        self.assertTrue(november.employee_user_id.is_active)
 
     def test_valeur_deja_prise_par_un_agent_hors_fichier(self):
         contenu = self.contenu()
@@ -476,3 +485,81 @@ class RelectureImportTests(ImportPersonnelTests):
                                                             "Déposé à l'inspection le": ""})
         self.importer(contenu=contenu)
         self.assertEqual([c.contract_status for c in contrats("T-S03")], ["active", "draft"])
+
+    # Seconde relecture.
+    def test_ancien_contrat_retire_du_fichier_non_reecrit(self):
+        self.importer()
+        premier, second = contrats("T-S03")
+        contenu = self.contenu()
+        contenu["Contrats"][1].remove(self.ligne(contenu, "Contrats", "T-S03", 0))
+        contenu["Contrats"][1].append({"Matricule": "T-S03", "Type de contrat": "CDD",
+                                       "Début": jour(185).isoformat(), "Fin": jour(500).isoformat()})
+        rapport = self.importer(contenu=contenu)
+        tous = contrats("T-S03")
+        self.assertEqual(len(tous), 3)
+        self.assertEqual((tous[0].pk, tous[0].contract_start_date, tous[0].contract_status),
+                         (premier.pk, jour(-540), "expired"))
+        self.assertEqual([c.contract_status for c in tous], ["expired", "active", "draft"])
+        self.assertNotIn("date de début corrigée", rapport)
+        self.assertIn("T-S03 contrats : contrat de Horilla absent du fichier : conservé", rapport)
+
+    def test_brouillon_de_horilla_face_a_un_contrat_futur(self):
+        self.importer()
+        brouillon = Contract.objects.create(contract_name="Écran", employee_id=Employee.objects.get(badge_id="T-S03"),
+                                            wage=0, contract_start_date=jour(200), contract_end_date=jour(400),
+                                            contract_status="draft")
+        contenu = self.contenu()
+        contenu["Contrats"][1].extend([
+            {"Matricule": "T-S03", "Type de contrat": "CDD", "Début": jour(-900).isoformat(),
+             "Fin": jour(-600).isoformat()},
+            {"Matricule": "T-S03", "Type de contrat": "CDD", "Début": jour(185).isoformat(),
+             "Fin": jour(500).isoformat()},
+        ])
+        message = self.echec(contenu=contenu)
+        self.assertIn(f"T-S03 contrats : brouillon dans Horilla du {jour(200).isoformat()} absent du fichier",
+                      message)
+        self.assertTrue(Contract.objects.entire().filter(pk=brouillon.pk, contract_status="draft").exists())
+
+    def test_renouvellement_futur_sur_un_agent_existant(self):
+        self.importer()
+        contenu = self.contenu()
+        contenu["Contrats"][1].append({"Matricule": "T-S03", "Type de contrat": "CDD",
+                                       "Début": jour(185).isoformat(), "Fin": jour(500).isoformat()})
+        self.importer(contenu=contenu)
+        self.assertEqual([c.contract_status for c in contrats("T-S03")], ["expired", "active", "draft"])
+
+    def test_brouillon_passe_en_cours_quand_son_debut_est_arrive(self):
+        self.importer()
+        # Un brouillon d'un import précédent dont le début est arrivé depuis.
+        brouillon = Contract.objects.create(contract_name="CDD", employee_id=Employee.objects.get(badge_id="T-S03"),
+                                            wage=0, contract_start_date=jour(-5), contract_end_date=jour(300),
+                                            contract_status="draft")
+        ContratSocle.objects.create(contrat=brouillon, type_contrat=TypeContrat.objects.get(code="CDD"))
+        contenu = self.contenu()
+        self.ligne(contenu, "Contrats", "T-S03", 1)["Fin"] = jour(-6).isoformat()
+        contenu["Contrats"][1].append({"Matricule": "T-S03", "Type de contrat": "CDD",
+                                       "Début": jour(-5).isoformat(), "Fin": jour(300).isoformat()})
+        self.importer(contenu=contenu)
+        tous = contrats("T-S03")
+        self.assertEqual([c.contract_status for c in tous], ["expired", "expired", "active"])
+        self.assertEqual(tous[-1].pk, brouillon.pk)
+
+    def test_compte_staff_absent_non_desactive(self):
+        utilisateur = self.november.employee_user_id
+        utilisateur.is_staff = True
+        utilisateur.save()
+        self.importer()
+        self.assertTrue(Employee.objects.entire().get(badge_id="T-S14").is_active)
+
+    def test_absent_a_fiche_ancienne_invalide_desactive(self):
+        Employee.objects.filter(pk=self.november.pk).update(email="pas-un-courriel")
+        with self.assertRaises(ValidationError):
+            Employee.objects.entire().get(pk=self.november.pk).full_clean()
+        self.importer()
+        self.assertFalse(Employee.objects.entire().get(badge_id="T-S14").is_active)
+
+    def test_absent_encore_responsable_signale(self):
+        chef = self.agent_existant("T-X01", "Chef", "Animateur", "Permanent")
+        EmployeeWorkInformation.objects.filter(employee_id=self.november).update(reporting_manager_id=chef)
+        rapport = self.importer()
+        self.assertIn("T-X01 matricule : désactivé, mais encore responsable dans Horilla", rapport)

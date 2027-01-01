@@ -212,8 +212,11 @@ class Command(BaseCommand):
         except Refus as refus:
             self.anomalies.append((badge, refus.champ, refus.motif))
         except ValidationError as erreur:
-            champs = ", ".join(sorted(getattr(erreur, "message_dict", {}) or ["?"]))
-            self.anomalies.append((badge, "enregistrement", f"refusé à l'enregistrement (champs : {champs})"))
+            if hasattr(erreur, "error_dict"):
+                detail = "champs : " + ", ".join(sorted(erreur.message_dict))
+            else:
+                detail = "; ".join(str(m) for m in erreur.messages)  # textes de Horilla, sans valeur saisie
+            self.anomalies.append((badge, "enregistrement", f"refusé à l'enregistrement ({detail})"))
         except DatabaseError as erreur:
             self.anomalies.append((badge, "enregistrement", f"refusé par la base ({type(erreur).__name__})"))
         return None
@@ -361,37 +364,45 @@ class Command(BaseCommand):
         libres = [c for c in existants if c.pk not in pris]
         coquilles = [c for c in libres if not c.wage and c.contract_end_date is None and c.pk not in avec_complement]
         reels = [c for c in libres if c not in coquilles]
-        # 2. Date de début corrigée : autant de lignes que de contrats restants, rapprochés dans l'ordre.
+        # 2. Date de début corrigée : autant de lignes que de contrats restants (hors contrats terminés),
+        # rapprochés dans l'ordre, seulement si l'ordre des contrats de Horilla suit celui du fichier.
         sans_contrat = [rang for rang, c in enumerate(apparies) if c is None]
-        if reels and len(reels) == len(sans_contrat):
-            for rang, contrat in zip(sans_contrat, reels):
-                apparies[rang] = contrat
-                self.signalements.append((agent.badge_id, "contrats",
-                                          f"ligne {lignes[rang]['rang']} : date de début corrigée"))
-            reels = []
+        candidats = [c for c in reels if c.contract_status != "terminated"]
+        if candidats and len(candidats) == len(sans_contrat):
+            essai = list(apparies)
+            for rang, contrat in zip(sans_contrat, candidats):
+                essai[rang] = contrat
+            debuts = [c.contract_start_date for c in essai if c is not None]
+            if all(a < b for a, b in zip(debuts, debuts[1:])):
+                apparies = essai
+                for rang in sans_contrat:
+                    self.signalements.append((agent.badge_id, "contrats",
+                                              f"ligne {lignes[rang]['rang']} : date de début corrigée"))
+                reels = [c for c in reels if c not in candidats]
         # 3. Le contrat vide créé par Horilla devient le dernier contrat du fichier.
         if lignes and apparies[-1] is None and len(coquilles) == 1:
             apparies[-1] = coquilles.pop()
             self.bilan["Contrats vides réutilisés"] += 1
-        # Contrat en cours de Horilla qui resterait à côté : bloqué avant toute écriture (décision du 1er janvier 2027).
-        restants = reels + coquilles
-        if lignes and any(c.contract_status == STATUT_EN_COURS for c in restants):
-            raise Refus("contrats", "contrat en cours dans Horilla absent du fichier : l'ajouter au fichier "
-                                    "(ou le clôturer à l'écran) puis relancer")
         info = tout(EmployeeWorkInformation).filter(employee_id=agent).first()
         cibles = []
         for rang, ligne in enumerate(lignes):
             contrat = apparies[rang] or Contract(employee_id=agent, wage=0)
-            suivant = lignes[rang + 1] if rang + 1 < len(lignes) else None
             if ligne["fin"] and ligne["fin"] < self.aujourd_hui:
                 statut = STATUT_ECHU
             elif ligne["debut"] > self.aujourd_hui:
                 statut = STATUT_BROUILLON  # commence dans le futur : le contrat en cours le reste
-            elif suivant and suivant["debut"] <= self.aujourd_hui:
-                statut = STATUT_ECHU
             else:
-                statut = STATUT_EN_COURS
+                statut = STATUT_EN_COURS  # les contrôles du fichier excluent un contrat suivant déjà commencé
             cibles.append((contrat, ligne, statut))
+        # Horilla n'admet qu'un contrat en cours et qu'un brouillon par agent : un contrat de Horilla
+        # qui resterait à côté est refusé avant toute écriture (décision du 1er janvier 2027).
+        statuts = {statut for _c, _l, statut in cibles}
+        for contrat in reels + coquilles:
+            for statut, nom in ((STATUT_EN_COURS, "contrat en cours"), (STATUT_BROUILLON, "brouillon")):
+                if contrat.contract_status == statut and (statut == STATUT_EN_COURS and lignes or statut in statuts):
+                    raise Refus("contrats", f"{nom} dans Horilla du {contrat.contract_start_date.isoformat()} "
+                                            "absent du fichier : l'ajouter au fichier (ou le clôturer à l'écran) "
+                                            "puis relancer")
         # Les contrats échus d'abord : Horilla refuse deux contrats actifs pour un agent.
         ordre = {STATUT_ECHU: 0, STATUT_BROUILLON: 1, STATUT_EN_COURS: 2}
         utilises, changes, precedent = set(), [], None
@@ -446,6 +457,11 @@ class Command(BaseCommand):
         if utilisateur is not None and utilisateur.is_active:
             utilisateur.is_active = False
             utilisateur.save(update_fields=["is_active"])
+        if agent.get_archive_condition():
+            # L'archivage à l'écran le refuserait : responsable d'agents, de recrutement ou d'accueil.
+            self.signalements.append((personnel.designation(agent.badge_id, "Horilla", agent.pk), "matricule",
+                                      "désactivé, mais encore responsable dans Horilla (agents, recrutement ou "
+                                      "accueil) : à réaffecter"))
         self.bilan["Agents désactivés"] += 1
 
     # --- contrôle ---------------------------------------------------------------

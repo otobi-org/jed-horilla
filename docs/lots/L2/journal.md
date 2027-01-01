@@ -333,3 +333,12 @@ Fait : 1 point bloquant et 8 points à corriger de la relecture, avec les décis
 Vérifié : voir la demande de fusion.
 Reste : seconde relecture.
 Pour : jed-relecteur.
+
+### 2027-01-01 — Claude (session principale) — import du personnel : seconde relecture
+Fait : seconde relecture sans point bloquant ; ses 4 points à corriger sont faits :
+- rapprochement dans l'ordre seulement si l'ordre des contrats de Horilla suit celui du fichier, hors contrats terminés ;
+- brouillon de Horilla face à un brouillon du fichier refusé avec un message clair (date de début du contrat) ; messages de Horilla repris quand ils n'ont pas de champ ;
+- tests du tout ou rien à l'étape des contrats (création et désactivation annulées), du seuil exact, du renouvellement futur sur un agent existant, du brouillon qui passe en cours, du compte « staff », d'une fiche ancienne invalide ;
+- agent désactivé encore responsable : signalé (remarque R-1).
+Vérifié : voir la demande de fusion.
+Pour : le chef de projet.
