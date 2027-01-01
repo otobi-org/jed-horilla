@@ -293,3 +293,9 @@ Fait : seconde relecture sans point bloquant (19 scénarios jetables, aucune ré
 Vérifié : 224 tests de `jed_reprise` et `jed_socle` verts.
 Reste : accord du chef de projet pour la mise en service (migration jed_socle 0002) ; question sur la casse du matricule du registre.
 Pour : jed-relecteur (dernière correction), puis le chef de projet.
+
+### 2027-01-01 — Claude (session principale) — reprise du dossier JED : mise en service
+Fait : avec l'accord du chef de projet, troisième relecture sans point bloquant ni à corriger ; sauvegarde (502 tables ; baisse de lignes expliquée par la purge du journal d'exécution des tâches planifiées et deux sessions expirées) ; fusion de lot-L2/reprise-socle ; `migrate` (jed_socle.0002 seule) ; `compilemessages`, `collectstatic`, redémarrage. Nouveau classeur des RH (`../donnees-jed/completude-dossiers-2027-01-01.xlsx`, mode d'emploi à jour, liste des types de pièce), hors dépôt, en 600.
+Vérifié : services actifs, page de connexion 200, aucune erreur au journal ; essai à blanc sur la base en service avec le classeur du 31 décembre puis avec celui du 1er janvier : 184 lignes, 0 écart, 0 anomalie, aucun dossier créé, 105 contrats.
+Reste : import réel quand le classeur rempli revient ; question sur la casse du matricule du registre ; migration en attente du cœur (`horilla_documents`), antérieure, à trancher par le chef de projet.
+Pour : le chef de projet, les RH.
