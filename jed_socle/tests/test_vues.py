@@ -197,6 +197,23 @@ class EcransTests(PreparationEcrans):
         self.assertEqual(self.client.post(url, {"type_contrat": self.cdd.pk}).status_code, 403)
         self.assertFalse(ContratSocle.objects.exists())
 
+    def test_contrat_precedent_deja_pris_message_et_pas_d_erreur(self):
+        from payroll.models.models import Contract
+
+        a = Contract.objects.create(contract_name="A", employee_id=self.gardien, contract_start_date=date(2024, 1, 1),
+                                    contract_end_date=date(2024, 12, 31), wage=1000, contract_status="expired")
+        b = Contract.objects.create(contract_name="B", employee_id=self.gardien, contract_start_date=date(2025, 1, 1),
+                                    contract_end_date=date(2025, 12, 31), wage=1000, contract_status="expired")
+        c = Contract.objects.create(contract_name="C", employee_id=self.gardien, contract_start_date=date(2026, 1, 1),
+                                    wage=1000, contract_status="active")
+        ContratSocle.objects.create(contrat=b, type_contrat=self.cdd, contrat_precedent=a)
+        self.connecter(self.rh)
+        reponse = self.client.post(reverse("jed-socle-contrat", kwargs={"pk": c.pk}),
+                                   {"type_contrat": self.cdd.pk, "contrat_precedent": a.pk})
+        self.assertEqual(reponse.status_code, 200)
+        self.assertContains(reponse, "already the previous contract")
+        self.assertFalse(ContratSocle.objects.filter(contrat_id=c.pk).exists())
+
     def test_contrat_precedent_limite_aux_contrats_de_l_agent(self):
         from payroll.models.models import Contract
 
@@ -270,10 +287,13 @@ class CloisonTests(PreparationEcrans):
         contrat = Contract.objects.create(contract_name="Contrat fictif", employee_id=self.gardien,
                                           contract_start_date=date(2026, 1, 1), wage=1000, contract_status="active")
         ContratSocle.objects.create(contrat=contrat, type_contrat=self.cdd)
+        complement = ContratSocle.objects.get()
         contrat.delete()  # Horilla protège l'agent tant qu'il a un contrat
         self.assertFalse(ContratSocle.objects.exists())
+        self.assertEqual(complement.history_set.latest("history_date").history_type, "-")
         self.gardien.delete()
         self.assertFalse(DossierSocle.objects.filter(pk=dossier.pk).exists())
+        self.assertEqual(dossier.history_set.latest("history_date").history_type, "-")
 
     def test_identifiant_inconnu_refuse(self):
         from django.core.exceptions import ValidationError

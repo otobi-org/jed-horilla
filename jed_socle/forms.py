@@ -1,4 +1,5 @@
 from django import forms
+from django.utils.translation import gettext_lazy as _
 
 from jed_socle.models import Categorie, ContratSocle, DossierSocle, Echelon, TypeContrat, TypePiece
 
@@ -57,5 +58,11 @@ class ContratForm(forms.ModelForm):
 
     def clean(self):
         donnees = super().clean()
-        self.instance.contrat_precedent_id = donnees.get("contrat_precedent")
+        precedent = donnees.get("contrat_precedent")
+        self.instance.contrat_precedent_id = precedent
+        # Le champ du modèle est exclu du formulaire : Django n'en contrôle pas
+        # l'unicité ici, on le fait pour rendre un message au lieu d'une erreur.
+        if precedent and ContratSocle.objects.filter(contrat_precedent_id=precedent).exclude(
+                pk=self.instance.pk).exists():
+            self.add_error("contrat_precedent", _("This contract is already the previous contract of another contract."))
         return donnees

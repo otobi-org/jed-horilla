@@ -311,11 +311,11 @@ class Migration(migrations.Migration):
         migrations.RunSQL(
             sql=[
                 "ALTER TABLE jed_socle_dossiersocle ADD CONSTRAINT jed_socle_dossier_employe_fk "
-                "FOREIGN KEY (employe_id) REFERENCES employee_employee (id) ON DELETE CASCADE",
+                "FOREIGN KEY (employe_id) REFERENCES employee_employee (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED",
                 "ALTER TABLE jed_socle_contratsocle ADD CONSTRAINT jed_socle_contrat_contrat_fk "
-                "FOREIGN KEY (contrat_id) REFERENCES payroll_contract (id) ON DELETE CASCADE",
+                "FOREIGN KEY (contrat_id) REFERENCES payroll_contract (id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED",
                 "ALTER TABLE jed_socle_contratsocle ADD CONSTRAINT jed_socle_contrat_precedent_fk "
-                "FOREIGN KEY (contrat_precedent_id) REFERENCES payroll_contract (id) ON DELETE SET NULL",
+                "FOREIGN KEY (contrat_precedent_id) REFERENCES payroll_contract (id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED",
             ],
             reverse_sql=[
                 "ALTER TABLE jed_socle_contratsocle DROP CONSTRAINT jed_socle_contrat_precedent_fk",

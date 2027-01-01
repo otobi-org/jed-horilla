@@ -256,3 +256,9 @@ Vérifié : 102 tests de `jed_socle` verts ; migration défaite puis réappliqu�
 Vérifié aussi : suites `jed_*`, `employee`, `payroll`, `horilla_views`, `offboarding` : 1 974 tests verts (1 échec attendu, marqué par Horilla).
 Reste : cinquième relecture, accord du chef de projet.
 Pour : jed-relecteur, puis le chef de projet.
+
+### 2027-01-01 — Claude (session principale) — jed_socle : cinquième relecture
+Fait : la cinquième relecture confirme la cloison (aucun chemin de lecture restant). Corrigé : un contrat précédent déjà pris par un autre complément provoquait une erreur serveur au lieu d'un message (unicité contrôlée par le formulaire, test ajouté) ; erreurs « agent inconnu » et « contrat inconnu » rattachées au formulaire entier (plus d'erreur serveur sur un champ exclu) ; traductions manquantes ; docstring contradictoire. Remarques traitées : contraintes en base différées (`DEFERRABLE INITIALLY DEFERRED`) ; suppression d'un agent ou d'un contrat par Horilla : le dossier ou le complément est supprimé par l'ORM avant, ce qui garde la ligne de suppression dans l'historique (test ajouté). Plan, point 9 : PostgreSQL seul, historique des suppressions, tests de cloison à rejouer à chaque montée de version de Horilla.
+Vérifié : 103 tests de `jed_socle` verts ; contraintes différées présentes dans la base de test ; suites `jed_*`, `employee`, `payroll`, `horilla_views`, `offboarding` : 1 975 tests verts (1 échec attendu, marqué par Horilla).
+Reste : sixième relecture, accord du chef de projet pour la mise en service.
+Pour : jed-relecteur, puis le chef de projet.

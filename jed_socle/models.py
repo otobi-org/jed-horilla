@@ -1,7 +1,8 @@
 """
 Modèles de jed_socle : listes modifiables, tables datées, dossier de l'agent et
-complément de son contrat. Les tables de Horilla ne sont pas modifiées : tout
-se rattache par des relations un-à-un.
+complément de son contrat. Les tables de Horilla ne sont pas modifiées : le
+dossier et le complément se rattachent à l'agent et au contrat par leur
+identifiant (voir ci-dessous).
 
 Cloison : aucun champ relationnel Django ne relie jed_socle à Horilla. Même
 cachée (related_name="+"), une clé étrangère crée côté Horilla une relation
@@ -17,7 +18,7 @@ d'étiquettes d'audit (pas de HorillaAuditInfo). Un test vérifie sur tous les
 modèles installés, relations cachées comprises, qu'aucun ne mène à jed_socle.
 """
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
@@ -292,7 +293,7 @@ class DossierSocle(models.Model):
         self.numero_css = forme(self.numero_css)
         erreurs = {}
         if self.employe is None:
-            erreurs["employe_id"] = _("Unknown employee.")
+            erreurs[NON_FIELD_ERRORS] = _("Unknown employee.")
         if self.echelon_id and self.echelon.categorie_id != self.categorie_id:
             erreurs["echelon"] = _("This step does not belong to the selected category.")
         if self.justificatifs_le and not self.justificatifs_recus:
@@ -350,7 +351,7 @@ class ContratSocle(models.Model):
 
     def clean(self):
         if self.contrat is None:
-            raise ValidationError({"contrat_id": _("Unknown contract.")})
+            raise ValidationError({NON_FIELD_ERRORS: _("Unknown contract.")})
         erreurs = {}
         if self.contrat_precedent_id and self.contrat_precedent is None:
             erreurs["contrat_precedent"] = _("Unknown contract.")
@@ -381,3 +382,30 @@ class ContratSocle(models.Model):
 for _modele in (BaremeParts, LimitesContrat):
     models.signals.pre_delete.connect(refuser_suppression_confirmee, sender=_modele,
                                       dispatch_uid=f"jed_socle_confirmee_{_modele.__name__}")
+
+
+def supprimer_avec_l_agent(sender, instance, **kwargs):
+    """
+    Avant la suppression d'un agent ou d'un contrat dans Horilla : supprime
+    par l'ORM le dossier ou le complément, pour garder la ligne de suppression
+    dans l'historique. Les contraintes posées en base (cascade) restent le
+    filet quand une suppression passe à côté de l'ORM.
+    """
+    from employee.models import Employee
+
+    if isinstance(instance, Employee):
+        for dossier in DossierSocle.objects.filter(employe_id=instance.pk):
+            dossier.delete()
+    else:
+        ContratSocle.objects.filter(contrat_precedent_id=instance.pk).update(contrat_precedent_id=None)
+        for complement in ContratSocle.objects.filter(contrat_id=instance.pk):
+            complement.delete()
+
+
+def brancher_suppressions():
+    from employee.models import Employee
+    from payroll.models.models import Contract
+
+    for modele in (Employee, Contract):
+        models.signals.pre_delete.connect(supprimer_avec_l_agent, sender=modele,
+                                          dispatch_uid=f"jed_socle_suppression_{modele.__name__}")

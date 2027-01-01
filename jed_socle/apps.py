@@ -16,3 +16,7 @@ class JedSocleConfig(AppConfig):
 
         urlpatterns.append(path("dossier-jed/", include("jed_socle.urls")))
         post_migrate.connect(creer_groupes, sender=self)
+
+        from jed_socle.models import brancher_suppressions
+
+        brancher_suppressions()
