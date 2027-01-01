@@ -185,3 +185,28 @@ class ImportDossierJedTests(PreparationComplements):
             sortie = self.importer("--simuler")
         self.assertIn("T-P-002 enregistrement : dossier JED refusé à l'enregistrement (champs : numero_ipres)",
                       sortie)
+
+    def test_piece_a_moitie_saisie_classeur_renvoye_tel_quel(self):
+        DossierSocle.objects.create(employe=self.agent("T-P-002"), type_piece=self.cni)
+        self.modele()
+        self.assertIn("Anomalies : 0", self.importer())
+        self.assertEqual(self.dossier_jed("T-P-002").numero_piece, "")
+
+    def test_piece_incomplete_en_base_discordante_est_un_ecart(self):
+        DossierSocle.objects.create(employe=self.agent("T-P-002"), type_piece=self.cni)
+        DossierSocle.objects.create(employe=self.agent("T-P-003"), numero_piece="N6")
+        self.remplir({"T-P-002": {"type_piece": "PASSEPORT", "numero_piece": "N5"},
+                      "T-P-003": {"type_piece": "CNI", "numero_piece": "N5"}})
+        sortie = self.importer()
+        self.assertIn("T-P-002 piece", sortie)
+        self.assertIn("T-P-003 piece", sortie)
+        self.assertEqual(self.dossier_jed("T-P-002").numero_piece, "")
+        self.assertEqual(self.dossier_jed("T-P-003").numero_piece, "N6")
+
+    def test_echelon_desactive_non_pre_rempli_classification_intacte(self):
+        self.convention()
+        DossierSocle.objects.create(employe=self.agent("T-P-002"), categorie=self.c1, echelon=self.e2)
+        Echelon.objects.filter(pk=self.e2.pk).update(actif=False)
+        self.modele()
+        self.assertIn("classification : 0 complété(s), 1 inchangé(s), 0 écart(s)", self.importer())
+        self.assertEqual(self.dossier_jed("T-P-002").echelon_id, self.e2.pk)

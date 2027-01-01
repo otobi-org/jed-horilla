@@ -287,3 +287,9 @@ Fait : relecture sans point bloquant. Corrigé : les anomalies des champs écart
 Vérifié : 221 tests de `jed_reprise` et `jed_socle` verts.
 Questions : normaliser le matricule du registre (casse) ? (chef de projet).
 Reste : relecture des corrections, puis accord du chef de projet pour la mise en service.
+
+### 2027-01-01 — Claude (session principale) — reprise du dossier JED : seconde relecture
+Fait : seconde relecture sans point bloquant (19 scénarios jetables, aucune régression). Corrigé : une pièce à moitié saisie dans le dossier JED n'est plus pré-remplie (le classeur renvoyé tel quel ne bloque plus) ; mode d'emploi et plan mis à jour ; trois tests ajoutés (aller-retour d'une pièce à moitié saisie, pièce incomplète discordante, échelon désactivé).
+Vérifié : 224 tests de `jed_reprise` et `jed_socle` verts.
+Reste : accord du chef de projet pour la mise en service (migration jed_socle 0002) ; question sur la casse du matricule du registre.
+Pour : jed-relecteur (dernière correction), puis le chef de projet.

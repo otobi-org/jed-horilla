@@ -42,7 +42,7 @@ MODE_D_EMPLOI = [
     "Situation matrimoniale : une valeur de la feuille Listes ; elle remplit à la fois la fiche Horilla et la situation du dossier JED (la situation déjà saisie dans le dossier JED est pré-remplie). Veuvage : l'écrire dans « Remarques des RH », il se saisit à l'écran.",
     "Nombre d'enfants : nombre entier. Il ne remplit pas les enfants à charge du dossier JED, qui se saisissent à l'écran.",
     "Banque : nom de la banque et numéro de compte ensemble ; agence et code banque si connus.",
-    "Dossier JED : matricule du registre, N° IPRES, N° CSS, pièce d'identité (type de la feuille Listes et numéro ensemble), nationalité.",
+    "Dossier JED : matricule du registre, N° IPRES, N° CSS, pièce d'identité (type de la feuille Listes et numéro ensemble), nationalité. Une pièce saisie à moitié dans le dossier JED n'est pas pré-remplie : donner le type et le numéro.",
     "Catégorie et échelon : code ou libellé de la convention. Cadre (oui/non) : sert à contrôler la catégorie, il n'est pas importé.",
     "Ce fichier contient des données personnelles : le garder dans le dossier prévu, ne pas l'envoyer par courriel.",
 ]
@@ -71,7 +71,9 @@ def valeurs_socle(dossier):
     if dossier is None:
         return {cle: "" for cle in COLONNES_SOCLE}
     categorie = dossier.categorie if dossier.categorie and dossier.categorie.actif else None
-    piece_active = dossier.type_piece and dossier.type_piece.actif
+    # Pièce pré-remplie seulement si elle est complète et son type actif : une pièce à moitié
+    # saisie reviendrait en anomalie (« type sans numéro ») et bloquerait tout l'import.
+    piece_active = bool(dossier.type_piece and dossier.type_piece.actif and dossier.numero_piece)
     return {
         "matricule_registre": texte(dossier.matricule_registre),
         "ipres": texte(dossier.numero_ipres),

@@ -43,7 +43,7 @@ Pour appliquer la décision 3, une anomalie sur un champ que `--champs` n'a pas 
 | N° IPRES, N° CSS | plus de 30 caractères (espaces retirés) ; en double dans le fichier ; déjà pris par un autre agent. Comparés sans espaces ni casse. **Aucun contrôle de format** : la forme des numéros n'est pas connue (question aux RH). |
 | pièce | type sans numéro, numéro sans type ; type absent de la liste des types de pièce (code ou libellé, casse ignorée) ; numéro de plus de 50 caractères |
 | nationalité | plus de 50 caractères. Texte libre. |
-| classification | catégorie absente de la table (code ou libellé) ou ambiguë (même code dans deux conventions) ; échelon sans catégorie ; échelon qui n'appartient pas à la catégorie ; « Cadre » autre que oui / non ; « Cadre » contraire au statut de la catégorie. « Cadre » rempli sans catégorie n'est pas contrôlé. |
+| classification | catégorie absente de la table (cherchée par code, puis par libellé) ou ambiguë (même code, ou même libellé, pour plusieurs catégories) ; échelon sans catégorie ; échelon qui n'appartient pas à la catégorie ; « Cadre » autre que oui / non ; « Cadre » contraire au statut de la catégorie. « Cadre » rempli sans catégorie n'est pas contrôlé. |
 | situation du dossier JED | valeur hors liste (déjà contrôlée pour Horilla) |
 
 ## Classeur des RH (`jed_reprise_modele`)
@@ -55,7 +55,7 @@ Les colonnes gardent leurs noms et leur ordre. Les champs du dossier JED déjà 
 - fonctions pures : chaque anomalie du tableau ci-dessus, une ligne correcte par champ, casse et espaces ignorés ;
 - commande : création du dossier, complétion, écart non écrasé, `--remplacer`, unicité contre la base, classification avec table vide (anomalie) puis remplie, célibataire par défaut complété, veuf non écrasé, `--champs` sans classification, relecture, rapport sans valeur ;
 - modèle : les deux nouveaux champs, unicité du matricule du registre, onglet et formulaire ;
-- migration 0002 : appliquée puis défaite sur la base de test.
+- migration 0002 : appliquée puis défaite à la main sur la base de test (pas de test automatique, voir les limites).
 
 ## Limites connues
 
@@ -65,7 +65,7 @@ Les colonnes gardent leurs noms et leur ordre. Les champs du dossier JED déjà 
 - Enfants à charge, conjoint sans revenu, résidence fiscale et justificatifs ne sont pas dans le classeur : saisie à l'écran.
 - Le matricule du registre est comparé tel quel (casse comprise), comme l'impose l'unicité du modèle ; l'IPRES et la CSS sont comparés sans espaces ni casse. Question au chef de projet : faut-il normaliser aussi le matricule du registre ?
 - Une catégorie, un échelon ou un type de pièce désactivé n'est pas pré-rempli dans le classeur : la case reste vide, et l'import ne change donc rien au dossier.
-- Une pièce incomplète en base (type sans numéro, ou l'inverse) est complétée si ce qui est en base concorde avec le fichier ; sinon c'est un écart.
+- Une pièce incomplète en base (type sans numéro, ou l'inverse) n'est pas pré-remplie dans le classeur ; à l'import, elle est complétée si ce qui est en base concorde avec le fichier, sinon c'est un écart. Un type désactivé redonné dans le fichier est « hors liste ».
 - La situation du dossier JED (marié ou divorcé) est pré-remplie dans la colonne « Situation matrimoniale » quand la fiche Horilla n'en a pas : au réimport, elle complète aussi la fiche Horilla (décision 1 : une seule case pour les deux).
 - Une catégorie se cherche d'abord par son code, puis par son libellé.
 - Un refus du dossier JED à l'enregistrement est signalé comme tel (« dossier JED refusé à l'enregistrement »), distinct d'un refus de Horilla.
