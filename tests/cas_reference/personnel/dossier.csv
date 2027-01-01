@@ -1,0 +1,6 @@
+Matricule;Matricule du registre;N° IPRES;N° CSS;Type de pièce d'identité;N° de pièce d'identité;Nationalité;Catégorie;Échelon;Cadre (oui/non);Enfants à charge;Conjoint sans revenu (oui/non);Résident fiscal (oui/non);Justificatifs reçus le;Remarques des RH
+T-S01;R-S01;IP-S01;CS-S01;CNI;PIECE-S01;Fictive;C5;;oui;2;non;oui;J-30;
+T-S03;R-S03;IP-S03;CS-S03;CNI;PIECE-S03;Fictive;C1;2;non;0;non;oui;;
+T-S07;;;;;;Fictive;;;;;;oui;;
+T-S12;R-S12;IP-S12;CS-S12;PASSEPORT;PIECE-S12;Fictive;C1;;non;1;non;oui;;
+T-S13;;IP-S13;;;;Fictive;;;;3;oui;oui;;

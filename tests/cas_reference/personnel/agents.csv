@@ -1,0 +1,6 @@
+Matricule;Prénom;Nom;Genre;Courriel professionnel;Téléphone;Date de naissance;Adresse;Situation matrimoniale;Nombre d'enfants;Département;Poste;Responsable (matricule);Type d'emploi;Site;Date d'entrée;Banque;Agence;Numéro de compte (RIB);Code banque;Remarques des RH
+T-S01;Alpha;TESTS;Femme;t-s01@exemple.test;+221000000001;1975-04-12;Quartier fictif A;Marié(e);2;Direction;Directrice;;Permanent;Site A;J-3650;Banque Fictive;Agence A;SN-TEST-0001;BF01;
+T-S03;Charlie;TESTS;Homme;t-s03@exemple.test;+221000000003;1990-09-30;Quartier fictif B;Célibataire;0;Programmes;Chargé de programme;T-S01;Permanent;Site A;J-540;;;;;
+T-S07;Golf;TESTS;Femme;t-s07@exemple.test;+221000000007;1995-01-15;;Célibataire;;Programmes;Animateur;T-S03;Vacataire;Site B;J-100;;;;;Vacation : statut à confirmer
+T-S12;Lima;TESTS;Femme;t-s12@exemple.test;+221000000012;1988-06-01;Quartier fictif C;Divorcé(e);1;Direction;Assistante de direction;T-S01;Permanent;Site A;J-800;;;;;Change de poste
+T-S13;Mike;TESTS;Homme;t-s13@exemple.test;+221000000013;1992-11-20;;Marié(e);3;Programmes;Animateur;T-S03;Permanent;Site B;J-400;;;;;Vacataire devenu permanent

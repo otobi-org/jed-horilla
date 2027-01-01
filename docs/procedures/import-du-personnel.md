@@ -1,6 +1,6 @@
 # Import du personnel : principes, format et déroulement
 
-Procédure du lot L2. Proposée le 1er janvier 2027, **à valider par le chef de projet, puis à relire avec les RH**. Elle remplace, pour le prochain import, la reprise du 2 décembre 2026 et les classeurs de complétude : les RH préparent un nouveau fichier complet, et ce fichier fait foi.
+Procédure du lot L2. **Validée par le chef de projet le 1er janvier 2027**, à relire avec les RH. Elle remplace, pour le prochain import, la reprise du 2 décembre 2026 et les classeurs de complétude : les RH préparent un nouveau fichier complet, et ce fichier fait foi.
 
 Scénarios de vérification : [scenarios-parcours-agent.md](../lots/L2/scenarios-parcours-agent.md).
 
@@ -97,11 +97,11 @@ Les limites légales du CDD ne bloquent pas l'import : ce sont les alertes de `j
 - alertes de contrats : comptées et transmises aux RH ;
 - second essai à blanc du même fichier : aucun changement.
 
-## Questions à trancher avant le code
+## Réponses du chef de projet (1er janvier 2027)
 
-1. **Case vide qui efface** (principe 3) : d'accord ?
-2. **Contrat de Horilla absent du fichier** (ni vide, ni dans le fichier) : le signaler seulement, ou le supprimer ? Aujourd'hui il n'en existe aucun.
-3. **Congés** : un agent dont le type d'emploi ou la date d'entrée change peut avoir reçu au 1er janvier un droit qui ne lui revient plus. L'attribution ne retire jamais un droit. Comme aucune demande de congé n'existe encore, proposition : à l'import, recalculer les droits à congé des agents concernés (retirer ceux qui ne s'appliquent plus, attribuer les nouveaux).
-4. **Comptes de connexion** : l'identifiant suit-il le courriel ? Les comptes sont-ils liés à Microsoft 365 ?
-5. **Agents désactivés** : leur compte aussi (proposition : oui) ?
-6. **Âge minimum à l'entrée** (14 ans aujourd'hui, non vérifié dans le droit du travail).
+1. **Case vide qui efface** : oui (principe 3, validé avec la procédure).
+2. **Contrat de Horilla absent du fichier** : signalé, pas supprimé.
+3. **Congés** : oui, l'import recalcule les droits à congé des agents dont le type d'emploi, le genre ou la date d'entrée change : il retire les droits qui ne s'appliquent plus (seulement si l'agent n'a aucune demande sur ce type) et attribue les nouveaux.
+4. **Identifiant de connexion et Microsoft 365** : en attente. D'ici là, l'identifiant (aujourd'hui le courriel, pour les 184 agents) ne change pas à l'import ; un courriel modifié met à jour la fiche et le compte, et il est signalé sans bloquer.
+5. **Agents désactivés** : leur compte de connexion est désactivé aussi.
+6. **Âge minimum à l'entrée** : en attente ; 14 ans d'ici là.
