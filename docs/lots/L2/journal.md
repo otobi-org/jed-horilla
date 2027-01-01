@@ -268,3 +268,9 @@ Fait : sixième relecture sans point bloquant ; elle a vérifié par des tests j
 Vérifié : 107 tests de `jed_socle` verts.
 Reste : accord du chef de projet pour la fusion et la mise en service (sauvegarde, migrate, paramétrage, compilemessages, collectstatic, redémarrage).
 Pour : le chef de projet.
+
+### 2027-01-01 — Claude (session principale) — jed_socle : mise en service
+Fait : avec l'accord du chef de projet, sauvegarde (489 tables), fusion de lot-L2/jed-socle dans jedhr-20, `migrate` (jed_socle.0001_initial seule ; trois contraintes différées posées), `jed_socle_parametrage` (barème des parts 1, limites 1, types de contrat 6, types de pièce 3 ; valeurs non confirmées), `compilemessages`, `collectstatic`, redémarrage de horilla-web et horilla-scheduler.
+Vérifié : services actifs ; page de connexion 200, pages JED redirigées vers la connexion sans session ; avec le compte administrateur (le groupe RH n'a aucun membre), page des alertes, onglet « Dossier JED » et lien depuis la fiche de l'agent en 200 ; groupes RH et Responsable RH : 27 droits jed_socle chacun ; aucune erreur dans le journal du service.
+Reste : confirmation des valeurs des tables datées (comptable, RH) ; liste des catégories et échelons ; membres du groupe RH ; reprise des données du dossier et des vrais contrats.
+Pour : le chef de projet, les RH, le comptable.
