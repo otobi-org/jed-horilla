@@ -18,7 +18,7 @@ crédit, et le mois serait perdu.
 """
 
 from collections import Counter
-from datetime import date, timedelta
+from datetime import date
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
@@ -26,7 +26,7 @@ from django.db import transaction
 
 from employee.models import Employee
 from jed_conges import parametres
-from jed_conges.controles import a_l_anciennete, date_d_entree
+from jed_conges.attribution import attribuer, types_dus
 from jed_conges.models import RegleTypeConge
 from jed_fiches_poste.models import tout
 from leave.models import AvailableLeave
@@ -53,8 +53,6 @@ class Command(BaseCommand):
         if not regles:
             raise CommandError("Aucun type de congé paramétré : lancer d'abord jed_conges_parametrage.")
 
-        ayants_droit = set(settings.JED_CONGES_TYPES_EMPLOI)
-        stagiaires = set(settings.JED_CONGES_TYPES_EMPLOI_STAGIAIRES)
         creees, en_place, hors_champ = Counter(), Counter(), Counter()
         sans_date = trop_recents = actifs = 0
 
@@ -62,40 +60,19 @@ class Command(BaseCommand):
             agents = tout(Employee).filter(is_active=True).select_related("employee_work_info__employee_type_id")
             for agent in agents:
                 actifs += 1
-                info = getattr(agent, "employee_work_info", None)
-                emploi = getattr(getattr(info, "employee_type_id", None), "employee_type", None)
-                if emploi in ayants_droit:
-                    ouverts = regles
-                elif emploi in stagiaires:
-                    ouverts = [regle for regle in regles if regle.stagiaires]
-                else:
-                    hors_champ[emploi or "(sans type d'emploi)"] += 1
+                droits = types_dus(agent, regles, jour)
+                if droits.hors_champ:
+                    hors_champ[droits.hors_champ] += 1
                     continue
-                date_manquante = trop_recent = False
-                for regle in ouverts:
-                    if regle.sexe == "F" and agent.gender != "female":
-                        continue
-                    if regle.date_entree and date_d_entree(agent) is None:
-                        date_manquante = True
-                        continue
-                    if regle.anciennete_mois and not a_l_anciennete(agent, regle.anciennete_mois, jour):
-                        trop_recent = True
-                        continue
+                for regle in droits.dus:
                     conge = regle.type_conge
                     if tout(AvailableLeave).filter(employee_id=agent, leave_type_id=conge).exists():
                         en_place[conge.name] += 1
                         continue
-                    en_fin_de_mois = conge.reset and conge.reset_based == "monthly" and conge.reset_day == "last day"
-                    dernier_jour_du_mois = (jour + timedelta(days=1)).month != jour.month
-                    AvailableLeave(
-                        employee_id=agent,
-                        leave_type_id=conge,
-                        available_days=0 if en_fin_de_mois and not dernier_jour_du_mois else conge.total_days,
-                        assigned_date=jour,
-                    ).save()
+                    attribuer(agent, conge, jour)
                     creees[conge.name] += 1
-                sans_date += date_manquante
-                trop_recents += trop_recent
+                sans_date += droits.date_manquante
+                trop_recents += droits.trop_recent
             if options["dry_run"]:
                 transaction.set_rollback(True)
 
