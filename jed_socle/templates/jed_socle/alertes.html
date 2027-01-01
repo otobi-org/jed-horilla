@@ -1,0 +1,48 @@
+{% extends "index.html" %}
+{% load i18n %}
+{% block content %}
+<div class="oh-wrapper" style="padding:1.5rem">
+    <h2>{% trans "Contract alerts" %}</h2>
+    {% if erreur %}
+        <p style="color:#b00020">{{ erreur }}</p>
+    {% else %}
+        <p style="color:#666">
+            {% blocktrans with jours=resultat.limites.alerte_echeance_jours %}Alerts for the next {{ jours }} days.{% endblocktrans %}
+            {% if resultat.limites.alerte_essai_jours is None %}{% trans "No probation alert: the delay is not set." %}{% endif %}
+            {% if not resultat.limites.confirme %}<span style="color:#b26a00">{% trans "Contract limits not confirmed." %}</span>{% endif %}
+            {% if resultat.contrats_sans_type %}<br>{% blocktrans count n=resultat.contrats_sans_type %}{{ n }} active contract has no contract type and is not checked.{% plural %}{{ n }} active contracts have no contract type and are not checked.{% endblocktrans %}{% endif %}
+        </p>
+        <form method="get" style="display:flex;gap:.5rem;margin-bottom:1rem">
+            <select class="oh-select" name="genre" style="max-width:24rem">
+                <option value="">{% trans "All alerts" %}</option>
+                {% for code, libelle in genres %}<option value="{{ code }}" {% if code == genre %}selected{% endif %}>{{ libelle }}</option>{% endfor %}
+            </select>
+            <button class="oh-btn oh-btn--light" type="submit">{% trans "Filter" %}</button>
+        </form>
+        <div class="oh-card" style="overflow-x:auto">
+            {% if lignes %}
+            <table class="oh-table" style="width:100%">
+                <thead><tr>
+                    <th style="text-align:left;padding:.5rem">{% trans "Badge ID" %}</th>
+                    <th style="text-align:left;padding:.5rem">{% trans "Alert" %}</th>
+                    <th style="text-align:left;padding:.5rem">{% trans "Date" %}</th>
+                    <th></th>
+                </tr></thead>
+                <tbody>
+                {% for ligne in lignes %}
+                    <tr>
+                        <td style="padding:.25rem .5rem">{{ ligne.alerte.agent }}</td>
+                        <td>{{ ligne.libelle }}</td>
+                        <td>{{ ligne.alerte.echeance|date:"d/m/Y"|default:"—" }}</td>
+                        <td><a class="oh-btn oh-btn--light" href="{% url 'jed-socle-contrat' ligne.alerte.contrat %}">{% trans "Contract details" %}</a></td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+                <p style="padding:1rem;color:#888;margin:0">{% trans "No alert today." %}</p>
+            {% endif %}
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

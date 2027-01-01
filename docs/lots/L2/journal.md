@@ -220,3 +220,51 @@ Vérifié : 80 tests verts sous PostgreSQL, chacun exécuté une fois. Essai à 
 Fait : relecture de 7a3b22e64 sans bloquant ni point à corriger. Mineur Mi1 traité : l'assertion du cas « entrée et naissance nouvelles incohérentes » fixe la donnée accusée (date_naissance).
 Vérifié : 80 tests verts sous PostgreSQL.
 Pour : fusion dans jedhr-20.
+
+### 2026-12-31 — Claude (session principale) — fiche et plan de jed_socle
+Fait : fiche `docs/lots/L2/fiche-jed-socle.md` (DP-02 à DP-05, historique, 9 cas de parts, 8 contrôles, 9 questions) et plan `docs/lots/L2/plan-jed-socle.md` (modèles, tables datées, fonctions pures, écrans, tests, étapes), tirés du cahier des charges, du document de phase 1 et du cahier de paie.
+Vérifié : comptes en lecture seule dans la base (contrats, types d'emploi) ; champs existants de Horilla. Aucun code, aucune migration.
+Reste : validation du plan ; tests puis code ; relecture ; mise en service.
+Questions : règle des parts et cas 6 et 8 (comptable) ; enfants à charge ; convention, catégories et échelons ; types de contrat et limites du CDD ; destinataires des alertes ; place de DP-06 ; veuvage ; matricule du registre ; nationalité et expiration de la pièce.
+Pour : le chef de projet (validation), puis jed-testeur.
+
+### 2026-12-31 — Claude (session principale) — module jed_socle : tests, code, première relecture
+Fait : module `jed_socle` selon le plan validé : règles pures (`regles.py`), modèles et migration unique réversible, `data/parametres/` (barème des parts, limites des contrats, types de contrat et de pièce, classification vide), commandes `jed_socle_parametrage` et `jed_socle_alertes`, onglet « Dossier JED », formulaires, page « Alertes contrats », droits réservés aux groupes RH et Responsable RH, libellés français, protection de l'export générique de Horilla (`protection.py`).
+Vérifié : 94 tests de `jed_socle` verts sous PostgreSQL ; 499 tests des modules JED verts ; 1 372 tests de `employee` et `payroll` verts (1 échec attendu, marqué par Horilla) ; `check` sans remarque ; migration défaite puis réappliquée sur la base de test ; sur la base en service, `migrate --plan` (lecture seule) ne montre que `jed_socle.0001_initial`.
+Relecture (jed-relecteur) : un point bloquant, B1 : l'export générique de Horilla aurait livré le dossier JED à tout agent (« Default Export Access » est actif en service) ; corrigé et testé, voir le point 9 des limites du plan. Corrigés : C1 historique des compléments de contrat dans l'onglet ; C2 historique des tables datées et ligne confirmée figée ; C3 contrat précédent forcément antérieur, rang documenté et posé en question ; C4 commande `jed_socle_alertes` ; C5 doublon de fichier refusé ; C6 cette note. Remarques traitées : alertes limitées aux contrats actifs, brouillons exclus ; 29 février ; lignes d'historique vides masquées ; anomalies traduites ; lien vers le contrat précédent vidé à sa suppression ; chaîne en boucle sans plantage ; numéros de ligne justes ; fin d'essai après la fin du contrat refusée ; tests Responsable RH, historique de contrat, panne en cours d'écriture.
+Constaté à côté : `makemigrations --check` signale sur `jedhr-20` des changements non migrés dans `horilla_documents` (cœur), antérieurs à cette tâche ; non traités.
+Reste : seconde relecture ; accord du chef de projet pour la fusion, la protection de l'export et la mise en service (sauvegarde, `migrate`, `jed_socle_parametrage`, `compilemessages`, redémarrage) ; colonnes de `jed_socle` dans l'import de `jed_reprise` ; reprise des contrats réels.
+Questions : fiche, questions 1 à 5 et 8 à 11 (comptable et RH).
+Pour : jed-relecteur (seconde relecture), puis le chef de projet.
+
+### 2026-12-31 — Claude (session principale) — jed_socle : corrections de la seconde relecture
+Fait : B2 (regroupement, tri, regroupement de l'API sur un champ choisi par le client) fermé par l'intergiciel de `protection.py`, qui refuse hors RH toute requête citant `dossier_socle`, `contrat_socle` ou `renouvele_par` dans un paramètre ; C1 lignes confirmées protégées des suppressions en masse (récepteur `pre_delete`) et de la suppression dans l'administration ; C2 cumul avec interruptions documenté (plan, point 4) et posé en question 12 ; remarques : chargement refusant décimales négatives ou refusées en base (avec fichier et clé), fichiers avec BOM acceptés, docstring et plan corrigés (Horilla refuse déjà l'export direct des modèles `jed_socle`), en-tête « fuzzy » retiré du catalogue.
+Vérifié : 102 tests de `jed_socle` verts ; suites `jed_*`, `employee`, `payroll`, `leave`, `base`, `horilla_api`, `horilla_views`, `attendance` : 3 931 tests, 31 échecs et 4 erreurs, tous dans six modules (`test_forecast_request`, `test_leave_forecast_api`, `test_telemetry`, `test_export_permission_seeding`, `test_demo_date_windows`, `test_api_versioning`) qui donnent exactement le même résultat sur `jedhr-20` sans `jed_socle` (31 échecs, 4 erreurs) : antérieurs, non liés. La fuite par regroupement n'a pas été reproduite dans un test ; le refus l'est.
+Reste : troisième relecture ; accord du chef de projet (fusion, protection, mise en service).
+Questions : fiche, questions 12 (RH ou juriste) et 13 (chef de projet) ajoutées.
+Pour : jed-relecteur, puis le chef de projet.
+
+### 2027-01-01 — Claude (session principale) — jed_socle : troisième relecture, cloison structurelle
+Fait : la troisième relecture a trouvé un contournement du filtrage des paramètres (sous-requête interne des démissions qui reprend l'en-tête `HX-Current-URL`, `offboarding/views.py`), plus deux chemins non exploitables (chaînes décodées par Horilla, étiquettes d'audit des historiques). Changement d'approche : plus aucune relation de Horilla vers `jed_socle` (`related_name="+"` sur les liens vers l'agent, le contrat et le contrat précédent ; historiques sans `HorillaAuditInfo`). Filtrage des paramètres et ajout à `_EXPORT_SENSITIVE_PARTS` retirés ; reste l'intergiciel qui refuse l'export direct d'un modèle `jed_socle` hors RH. Migration régénérée (toujours une seule, jamais appliquée en service). Plan, point 9, réécrit.
+Vérifié : 99 tests de `jed_socle` verts, dont un test qui parcourt tous les modèles installés (rectifié par la quatrième relecture : il ne voyait pas les relations cachées, voir l'entrée suivante) ; suites `jed_*`, `employee`, `payroll`, `horilla_views`, `offboarding` : 1 971 tests verts (1 échec attendu, marqué par Horilla).
+Reste : quatrième relecture ; accord du chef de projet pour la mise en service.
+Pour : jed-relecteur, puis le chef de projet.
+
+### 2027-01-01 — Claude (session principale) — jed_socle : quatrième relecture, plus aucune relation Django vers Horilla
+Fait : la quatrième relecture a montré qu'une clé étrangère cachée reste suivie par l'ORM sous le nom « + » ; vérifié par un test (`Employee.objects.values_list("+__numero_ipres")` rendait le numéro IPRES). Correction : plus aucun champ relationnel vers Horilla ; identifiants `employe_id`, `contrat_id`, `contrat_precedent_id` relus par des propriétés ; contraintes de clé étrangère posées en base par `RunSQL` réversible (cascade, mise à vide) ; auteur des historiques en `history_user_id` sans clé vers les comptes. Test de cloison étendu aux relations cachées, test des chemins « + » depuis l'agent, le contrat et le compte, test de suppression en cascade. Plan, point 9, réécrit.
+Vérifié : 102 tests de `jed_socle` verts ; migration défaite puis réappliquée sur la base de test, les trois contraintes présentes après application, aucune table après retour arrière.
+Vérifié aussi : suites `jed_*`, `employee`, `payroll`, `horilla_views`, `offboarding` : 1 974 tests verts (1 échec attendu, marqué par Horilla).
+Reste : cinquième relecture, accord du chef de projet.
+Pour : jed-relecteur, puis le chef de projet.
+
+### 2027-01-01 — Claude (session principale) — jed_socle : cinquième relecture
+Fait : la cinquième relecture confirme la cloison (aucun chemin de lecture restant). Corrigé : un contrat précédent déjà pris par un autre complément provoquait une erreur serveur au lieu d'un message (unicité contrôlée par le formulaire, test ajouté) ; erreurs « agent inconnu » et « contrat inconnu » rattachées au formulaire entier (plus d'erreur serveur sur un champ exclu) ; traductions manquantes ; docstring contradictoire. Remarques traitées : contraintes en base différées (`DEFERRABLE INITIALLY DEFERRED`) ; suppression d'un agent ou d'un contrat par Horilla : le dossier ou le complément est supprimé par l'ORM avant, ce qui garde la ligne de suppression dans l'historique (test ajouté). Plan, point 9 : PostgreSQL seul, historique des suppressions, tests de cloison à rejouer à chaque montée de version de Horilla.
+Vérifié : 103 tests de `jed_socle` verts ; contraintes différées présentes dans la base de test ; suites `jed_*`, `employee`, `payroll`, `horilla_views`, `offboarding` : 1 975 tests verts (1 échec attendu, marqué par Horilla).
+Reste : sixième relecture, accord du chef de projet pour la mise en service.
+Pour : jed-relecteur, puis le chef de projet.
+
+### 2027-01-01 — Claude (session principale) — jed_socle : sixième relecture
+Fait : sixième relecture sans point bloquant ; elle a vérifié par des tests jetables la suppression en masse, l'agent protégé, le retour arrière, le formulaire en modification, les contraintes différées et le retour arrière de la migration. Corrigé : le plan annonçait à tort que la migration ne posait ses contraintes que sur PostgreSQL ; il dit maintenant qu'elle exige PostgreSQL, et rappelle l'effet des contraintes différées sur un futur import en masse. Quatre tests ajoutés dans la branche (suppression en masse de contrats chaînés, agent protégé, retour arrière, modification qui garde son précédent). Remarques gardées comme limites : la remise à vide du précédent n'a pas de ligne d'historique ; signal non branché sur d'éventuels modèles proxy (aucun aujourd'hui) ; deux enregistrements simultanés du même précédent donneraient une erreur 500.
+Vérifié : 107 tests de `jed_socle` verts.
+Reste : accord du chef de projet pour la fusion et la mise en service (sauvegarde, migrate, paramétrage, compilemessages, collectstatic, redémarrage).
+Pour : le chef de projet.

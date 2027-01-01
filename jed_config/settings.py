@@ -21,6 +21,7 @@ APPLICATIONS_JED = [
     "jed_politiques",
     "jed_conges",
     "jed_reprise",
+    "jed_socle",
 ]
 
 # Les listes sont complétées sur place, sans en créer de nouvelles : des
@@ -32,12 +33,15 @@ INSTALLED_APPS += [app for app in APPLICATIONS_JED if app not in INSTALLED_APPS]
 # transaction (voir jed_conges/middleware.py).
 MIDDLEWARE += [
     intergiciel
-    for intergiciel in ["jed_conges.middleware.DecisionsDeCongeEnTransaction"]
+    for intergiciel in [
+        "jed_conges.middleware.DecisionsDeCongeEnTransaction",
+        "jed_socle.protection.ExportReserveAuxRH",
+    ]
     if intergiciel not in MIDDLEWARE
 ]
 
 # Applications JED qui ajoutent une entrée au menu latéral.
-SIDEBARS += [app for app in ["jed_fiches_poste", "jed_conges"] if app not in SIDEBARS]
+SIDEBARS += [app for app in ["jed_fiches_poste", "jed_conges", "jed_socle"] if app not in SIDEBARS]
 
 # --- Congés (lot L3) --------------------------------------------------------
 # Décisions D1 à D7 de data/referentiels/regles-conges-horilla.md (section 1).

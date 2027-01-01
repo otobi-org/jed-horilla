@@ -1,0 +1,5 @@
+# Barème des parts fiscales et des parts TRIMF (jed_socle). Source : cahier de paie, sections « Parts fiscales » et « TRIMF », reprises dans la fiche docs/lots/L2/fiche-jed-socle.md.
+# en_vigueur_le : date à partir de laquelle JED applique ce barème dans Horilla (date du document de phase 1).
+# confirme : non tant que le comptable n'a pas validé la règle (décision 9 de la phase 1).
+en_vigueur_le;base_seul;base_marie_ou_veuf_avec_enfant;conjoint_sans_revenu;par_enfant;maximum;non_resident;trimf_marie_conjoint_sans_revenu;trimf_autres;source;confirme
+2026-12-02;1;1.5;0.5;0.5;5;1;2;1;Cahier de paie JED, parts fiscales et TRIMF;non

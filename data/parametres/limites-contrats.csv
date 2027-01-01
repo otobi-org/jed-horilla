@@ -1,0 +1,5 @@
+# Limites des CDD et délais d'alerte (jed_socle). Source : cahier de paie, « Catégories de personnel » (nouveau Code du travail : 2 ans par contrat, 4 ans cumulés, un seul renouvellement, à confirmer sur le texte du Journal officiel) ; délai d'alerte de 30 jours : document de phase 1, contrôles du lot L2.
+# alerte_essai_jours : vide tant que les RH ne l'ont pas fixé ; vide = aucune alerte de fin d'essai.
+# confirme : non tant que les RH n'ont pas validé ces valeurs.
+en_vigueur_le;cdd_duree_max_mois;cdd_cumul_max_mois;cdd_renouvellements_max;alerte_echeance_jours;alerte_essai_jours;source;confirme
+2026-12-02;24;48;1;30;;Cahier de paie JED (nouveau Code, à confirmer au JO), phase 1 pour le délai;non
