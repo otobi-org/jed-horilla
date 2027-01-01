@@ -222,6 +222,8 @@ def normaliser_agent(ligne, refs, aujourd_hui, anomalie, signalement):
         anomalie("date_entree", "date dans le futur")
     elif entree and entree < ENTREE_AU_PLUS_TOT:
         anomalie("date_entree", "date avant 1960")
+    elif entree and naissance and age(naissance, entree) < AGE_MIN:
+        anomalie("date_entree", f"moins de {AGE_MIN} ans à la date d'entrée")
     v["date_entree"] = entree
 
     banque = {
@@ -341,6 +343,11 @@ def controler_fichier(feuilles, refs, aujourd_hui):
             if not badge:
                 anomalies.append((designation("", feuille, ligne.get(RANG)), "matricule", "vide"))
                 continue
+            if not MATRICULE_LISIBLE.match(badge):
+                # La case peut contenir un nom (colonne décalée) : la ligne est écartée et désignée par son rang.
+                anomalies.append((designation("", feuille, ligne.get(RANG)), "matricule",
+                                  "forme invalide (lettres, chiffres, « - », « _ », « . » ; 30 caractères au plus)"))
+                continue
             if feuille != "Contrats" and compte[badge] > 1:
                 # Signalé une fois ; la première ligne est contrôlée, les suivantes écartées.
                 if badge in signales:
@@ -392,6 +399,10 @@ def controler_fichier(feuilles, refs, aujourd_hui):
                 anomalie("contrats", f"lignes {precedent['rang']} et {suivant['rang']} : contrats qui se chevauchent")
             if precedent["debut"] > aujourd_hui:
                 anomalie("contrats", f"ligne {precedent['rang']} : contrat antérieur qui commence dans le futur")
+        if importables and importables[-1]["debut"] > aujourd_hui:
+            # Décision du 1er janvier 2027 : enregistré en brouillon, le contrat en cours le reste.
+            signalement("contrats", f"ligne {importables[-1]['rang']} : contrat qui commence dans le futur, "
+                                    "enregistré en brouillon")
         if importables:
             date_entree = entree.agent["date_entree"]
             if date_entree and importables[0]["debut"] != date_entree:

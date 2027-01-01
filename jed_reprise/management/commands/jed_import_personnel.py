@@ -32,7 +32,10 @@ from jed_reprise.management.commands.jed_reprise_complements import sans_contrat
 from jed_socle import regles
 from jed_socle.models import ContratSocle, DossierSocle, TypeContrat, TypePiece
 
-STATUT_EN_COURS, STATUT_ECHU = "active", "expired"
+STATUT_EN_COURS, STATUT_ECHU, STATUT_BROUILLON = "active", "expired", "draft"
+# Au-delà, l'import exige --desactivations avec le nombre exact (décision du 1er janvier 2027) :
+# un classeur tronqué ou filtré ne désactive pas le personnel sans qu'on l'ait annoncé.
+SEUIL_DESACTIVATIONS = 10
 
 
 class Annulation(Exception):
@@ -84,6 +87,8 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("source", help="Classeur .xlsx rempli par les RH, hors du dépôt.")
         parser.add_argument("--simuler", action="store_true", help="Essai à blanc : tout est fait puis annulé.")
+        parser.add_argument("--desactivations", type=int, default=None,
+                            help=f"Nombre d'agents à désactiver annoncé ; exigé au-delà de {SEUIL_DESACTIVATIONS}.")
 
     def handle(self, *args, **options):
         self.aujourd_hui = date.today()
@@ -96,6 +101,7 @@ class Command(BaseCommand):
         plan, anomalies, signalements = personnel.controler_fichier(feuilles, refs, self.aujourd_hui)
         self.anomalies, self.signalements = anomalies, signalements
         self.controler_base(plan)
+        self.absents, self.proteges = self.controler_absents(plan, options["desactivations"])
 
         self.bilan = Counter()
         self.lignes_agents = len(feuilles["Agents"])
@@ -145,6 +151,28 @@ class Command(BaseCommand):
                 if entree.dossier and entree.dossier.get(champ) and entree.dossier[champ] in valeurs:
                     self.anomalies.append((badge, champ, "déjà pris par un agent absent du fichier"))
 
+    def controler_absents(self, plan, annonce):
+        """Agents actifs absents du fichier : à désactiver, sauf les comptes administrateurs."""
+        absents, proteges = [], []
+        for agent in tout(Employee).filter(is_active=True).exclude(badge_id__in=list(plan)).select_related(
+                "employee_user_id"):
+            utilisateur = agent.employee_user_id
+            if utilisateur is not None and (utilisateur.is_superuser or utilisateur.is_staff):
+                proteges.append(agent)
+                self.signalements.append((personnel.designation(agent.badge_id, "Horilla", agent.pk), "matricule",
+                                          "compte administrateur absent du fichier : non désactivé"))
+            else:
+                absents.append(agent)
+        nombre = len(absents)
+        if annonce is not None and annonce != nombre:
+            self.anomalies.append(("fichier", "desactivations",
+                                   f"{annonce} annoncé(s) par --desactivations, {nombre} agents à désactiver"))
+        elif annonce is None and nombre > SEUIL_DESACTIVATIONS:
+            self.anomalies.append(("fichier", "desactivations",
+                                   f"{nombre} agents à désactiver, plus de {SEUIL_DESACTIVATIONS} : vérifier que le "
+                                   f"classeur est complet, puis relancer avec --desactivations {nombre}"))
+        return absents, proteges
+
     # --- écriture ---------------------------------------------------------------
 
     def ecrire(self, plan):
@@ -167,8 +195,8 @@ class Command(BaseCommand):
                 continue
             self.bilan["Agents réécrits" if (changes or badge in self.fiches_changees) else "Agents inchangés"] += 1
         # 3. Agents absents du fichier.
-        for agent in tout(Employee).filter(is_active=True).exclude(badge_id__in=list(plan)):
-            self.proteger(agent.badge_id, self.desactiver, agent)
+        for agent in self.absents:
+            self.proteger(personnel.designation(agent.badge_id, "Horilla", agent.pk), self.desactiver, agent)
         if self.anomalies:
             return
         # 4. Congés des agents créés ou dont la population a changé.
@@ -212,6 +240,12 @@ class Command(BaseCommand):
             "is_active": True,
         })
         if nouveau:
+            from horilla_auth.models import HorillaUser
+
+            if a["courriel"] and HorillaUser.objects.filter(username=a["courriel"]).exists():
+                # Horilla donne alors un identifiant tiré au hasard (employee/models.py).
+                self.signalements.append((badge, "courriel", "un compte de connexion porte déjà ce courriel : "
+                                                             "identifiant de connexion tiré au hasard"))
             agent.save()  # Employee.save crée le compte de connexion (identifiant : le courriel)
             self.crees.add(badge)
             self.bilan["Agents créés"] += 1
@@ -315,34 +349,65 @@ class Command(BaseCommand):
         # pour que Horilla ne réécrive pas une copie antérieure à l'étape « situation ».
         agent = tout(Employee).get(pk=agent.pk)
         existants = list(tout(Contract).filter(employee_id=agent).order_by("contract_start_date", "pk"))
-        par_debut = {c.contract_start_date: c for c in existants}
         avec_complement = set(ContratSocle.objects.filter(contrat_id__in=[c.pk for c in existants])
                               .values_list("contrat_id", flat=True))
-        coquilles = [c for c in existants if not c.wage and c.contract_end_date is None
-                     and c.pk not in avec_complement and c.contract_start_date not in
-                     {x["debut"] for x in entree.contrats}]
-        utilises, changes, precedent = set(), [], None
+        lignes = entree.contrats
+        apparies = [None] * len(lignes)
+        # 1. Par date de début.
+        par_debut = {c.contract_start_date: c for c in existants}
+        for rang, ligne in enumerate(lignes):
+            apparies[rang] = par_debut.pop(ligne["debut"], None)
+        pris = {c.pk for c in apparies if c is not None}
+        libres = [c for c in existants if c.pk not in pris]
+        coquilles = [c for c in libres if not c.wage and c.contract_end_date is None and c.pk not in avec_complement]
+        reels = [c for c in libres if c not in coquilles]
+        # 2. Date de début corrigée : autant de lignes que de contrats restants, rapprochés dans l'ordre.
+        sans_contrat = [rang for rang, c in enumerate(apparies) if c is None]
+        if reels and len(reels) == len(sans_contrat):
+            for rang, contrat in zip(sans_contrat, reels):
+                apparies[rang] = contrat
+                self.signalements.append((agent.badge_id, "contrats",
+                                          f"ligne {lignes[rang]['rang']} : date de début corrigée"))
+            reels = []
+        # 3. Le contrat vide créé par Horilla devient le dernier contrat du fichier.
+        if lignes and apparies[-1] is None and len(coquilles) == 1:
+            apparies[-1] = coquilles.pop()
+            self.bilan["Contrats vides réutilisés"] += 1
+        # Contrat en cours de Horilla qui resterait à côté : bloqué avant toute écriture (décision du 1er janvier 2027).
+        restants = reels + coquilles
+        if lignes and any(c.contract_status == STATUT_EN_COURS for c in restants):
+            raise Refus("contrats", "contrat en cours dans Horilla absent du fichier : l'ajouter au fichier "
+                                    "(ou le clôturer à l'écran) puis relancer")
+        info = tout(EmployeeWorkInformation).filter(employee_id=agent).first()
         cibles = []
-        for rang, ligne in enumerate(entree.contrats):
-            dernier = rang == len(entree.contrats) - 1
-            contrat = par_debut.get(ligne["debut"])
-            if contrat is None and dernier and len(coquilles) == 1:
-                contrat = coquilles[0]
-                self.bilan["Contrats vides réutilisés"] += 1
-            if contrat is None:
-                contrat = Contract(employee_id=agent, wage=0)
-            statut = STATUT_ECHU if (not dernier or (ligne["fin"] and ligne["fin"] < self.aujourd_hui)) \
-                else STATUT_EN_COURS
+        for rang, ligne in enumerate(lignes):
+            contrat = apparies[rang] or Contract(employee_id=agent, wage=0)
+            suivant = lignes[rang + 1] if rang + 1 < len(lignes) else None
+            if ligne["fin"] and ligne["fin"] < self.aujourd_hui:
+                statut = STATUT_ECHU
+            elif ligne["debut"] > self.aujourd_hui:
+                statut = STATUT_BROUILLON  # commence dans le futur : le contrat en cours le reste
+            elif suivant and suivant["debut"] <= self.aujourd_hui:
+                statut = STATUT_ECHU
+            else:
+                statut = STATUT_EN_COURS
             cibles.append((contrat, ligne, statut))
         # Les contrats échus d'abord : Horilla refuse deux contrats actifs pour un agent.
-        for contrat, ligne, statut in sorted(cibles, key=lambda c: c[2] == STATUT_EN_COURS):
+        ordre = {STATUT_ECHU: 0, STATUT_BROUILLON: 1, STATUT_EN_COURS: 2}
+        utilises, changes, precedent = set(), [], None
+        for contrat, ligne, statut in sorted(cibles, key=lambda c: ordre[c[2]]):
             nouveau = contrat.pk is None
-            modifs = changer(contrat, {
+            valeurs = {
                 "contract_name": f"{ligne['type']} {ligne['debut'].isoformat()}",
                 "contract_start_date": ligne["debut"],
                 "contract_end_date": ligne["fin"],
                 "contract_status": statut,
-            })
+            }
+            if statut != STATUT_ECHU and info is not None:
+                # Contract.save ne recopie la situation que dans des champs vides : le contrat en cours la suit.
+                valeurs.update({"department_id": info.department_id_id, "job_position_id": info.job_position_id_id,
+                                "job_role_id": info.job_role_id_id})
+            modifs = changer(contrat, valeurs)
             if nouveau or modifs:
                 contrat.clean()
                 contrat.save()
@@ -365,19 +430,22 @@ class Command(BaseCommand):
             precedent = contrat
         for contrat in existants:
             if contrat.pk not in utilises:
-                if contrat.contract_status == STATUT_EN_COURS and entree.contrats:
-                    raise Refus("contrats", "contrat actif de Horilla absent du fichier : l'ajouter au fichier")
-                self.signalements.append((agent.badge_id, "contrats", "contrat de Horilla absent du fichier : "
-                                                                      "conservé"))
+                motif = "contrat de Horilla absent du fichier : conservé"
+                fin = contrat.contract_end_date
+                if any(ligne["debut"] <= (fin or ligne["debut"]) and contrat.contract_start_date <=
+                       (ligne["fin"] or contrat.contract_start_date) for ligne in lignes):
+                    motif += ", il chevauche un contrat du fichier"
+                self.signalements.append((agent.badge_id, "contrats", motif))
         return changes
 
     def desactiver(self, agent):
-        agent.is_active = False
-        agent.save()
+        # Mise à jour directe : Employee.save créerait un compte à un agent qui n'en a pas et
+        # refuserait une fiche ancienne que le fichier ne permet pas de corriger.
+        tout(Employee).filter(pk=agent.pk).update(is_active=False)
         utilisateur = agent.employee_user_id
         if utilisateur is not None and utilisateur.is_active:
             utilisateur.is_active = False
-            utilisateur.save()
+            utilisateur.save(update_fields=["is_active"])
         self.bilan["Agents désactivés"] += 1
 
     # --- contrôle ---------------------------------------------------------------

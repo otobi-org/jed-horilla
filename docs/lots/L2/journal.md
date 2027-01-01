@@ -317,3 +317,19 @@ Vérifié : tests de jed_reprise, jed_socle, jed_conges et des outils d'exploita
 Reste : relecture ; scénarios S2, S4 à S6, S8 à S11, S15 à écrire en cas ; le fichier des RH.
 Questions : identifiant de connexion et Microsoft 365, âge minimum (chef de projet) ; statut Prestation et Vacation, définition de l'enfant à charge (RH).
 Pour : jed-relecteur, puis le chef de projet.
+
+### 2027-01-01 — Claude (session principale) — import du personnel : corrections après relecture
+Fait : 1 point bloquant et 8 points à corriger de la relecture, avec les décisions du chef de projet (procédure, réponses 7 à 10).
+- matricule de forme invalide : anomalie par rang de ligne ;
+- contrat en cours absent du fichier : bloqué avant toute écriture, message clair ;
+- date de début corrigée : rapprochement dans l'ordre ;
+- contrat futur en brouillon ;
+- comptes administrateurs protégés, seuil de 10 désactivations (`--desactivations`), désactivation sans créer de compte ;
+- contrat en cours aligné sur la situation ;
+- âge minimum à la date d'entrée ;
+- compte orphelin au même courriel signalé ;
+- listes du modèle acceptées par l'import, justificatifs cochés sans date comptés ;
+- tests du tout ou rien pendant l'écriture, de l'essai à blanc sans effet, du nettoyage du courrier de la répétition.
+Vérifié : voir la demande de fusion.
+Reste : seconde relecture.
+Pour : jed-relecteur.

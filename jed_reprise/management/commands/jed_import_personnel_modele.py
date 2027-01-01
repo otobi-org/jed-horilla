@@ -42,10 +42,12 @@ MODE_D_EMPLOI = [
     "Dates : AAAA-MM-JJ (ou JJ/MM/AAAA). Valeurs de liste (genre, situation, département, poste, type "
     "d'emploi, types de contrat et de pièce, catégorie) : celles de la feuille Listes.",
     "Feuille Dossier JED : une ligne par agent. Pièce : type et numéro ensemble. Cadre (oui/non) sert à "
-    "contrôler la catégorie. Enfants à charge : lus, pas encore importés (définition attendue).",
+    "contrôler la catégorie. Enfants à charge : lus, pas encore importés (définition attendue). "
+    "Justificatifs reçus le : une date vide veut dire « non reçus ».",
     "Veuvage : l'écrire dans « Remarques des RH » ; il se saisit à l'écran et l'import ne l'écrase pas.",
     "Feuille Contrats : une ligne par contrat, contrats antérieurs compris (renouvellements), avec le même "
-    "matricule. Le dernier est le contrat en cours. CDD : fin obligatoire. CDI : pas de fin.",
+    "matricule. Le dernier est le contrat en cours. CDD : fin obligatoire. CDI : pas de fin. Un contrat "
+    "déjà signé qui commence plus tard est enregistré en brouillon ; le contrat en cours le reste.",
     "Prestation et Vacation : à écrire tels quels ; ils ne sont pas importés tant que les RH n'ont pas "
     "précisé leur statut.",
     "Salaires : aucun dans ce classeur (lot paie).",
@@ -192,7 +194,7 @@ class Command(BaseCommand):
                                           if p.department_id),
             "Type d'emploi": sorted(EmployeeType.objects.values_list("employee_type", flat=True)),
             "Type de contrat": [*TypeContrat.objects.filter(actif=True).order_by("code").values_list("code", flat=True),
-                                "Prestation (en attente)", "Vacation (en attente)"],
+                                "Prestation", "Vacation"],
             "Type de pièce": list(TypePiece.objects.filter(actif=True).order_by("code").values_list("code", flat=True)),
             "Catégorie (cadre)": [f"{c.code} ({OUI_NON[c.cadre]})"
                                   for c in Categorie.objects.filter(actif=True).order_by("code")],
@@ -219,5 +221,7 @@ class Command(BaseCommand):
         ecrire(f"Agents avec des contrats pré-remplis : {sum(1 for a in agents if a.pk in contrats)}")
         if options["registre"]:
             ecrire(f"Contrats pré-remplis depuis le registre : {depuis_registre}")
+        ecrire(f"Dossiers « justificatifs reçus » sans date (décochés à l'import si la date reste vide) : "
+               f"{sum(1 for d in dossiers.values() if d.justificatifs_recus and not d.justificatifs_le)}")
         ecrire(f"Veufs dans le dossier JED (situation conservée à l'import) : "
                f"{sum(1 for d in dossiers.values() if d.situation == regles.VEUF)}")

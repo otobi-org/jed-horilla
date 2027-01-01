@@ -203,11 +203,49 @@ class AnomaliesTests(SimpleTestCase):
                 self.assertIn((badge, "contrats"), self.anomalies(c))
 
     def test_contrat_anterieur_sans_fin(self):
-        c = self.modifier("Contrats", "T-S03", 0, Fin="")
-        self.assertIn(("T-S03", "contrats"), self.anomalies(c))
+        # Un CDI sans fin suivi d'un CDD : la règle « contrat antérieur sans fin », pas « CDD sans fin ».
+        jour = lambda n: (AUJOURD_HUI + timedelta(days=n)).isoformat()  # noqa: E731
+        c = copy.deepcopy(contenu())
+        lignes("Contrats", c).append({"Matricule": "T-S12", "Type de contrat": "CDD", "Début": jour(-100),
+                                      "Fin": jour(100)})
+        anomalies = controler(c)[1]
+        self.assertIn(("T-S12", "contrats", "ligne 6 : contrat antérieur sans fin"), anomalies)
+
 
     def test_signalements_non_bloquants(self):
         c = self.modifier("Agents", "T-S13", **{"Date d'entrée": (AUJOURD_HUI - timedelta(days=500)).isoformat()})
         plan, anomalies, signalements = controler(c)
         self.assertEqual(anomalies, [])
         self.assertIn(("T-S13", "date_entree"), champs(signalements))
+
+
+class RelectureTests(SimpleTestCase):
+    """Points de la relecture du 1er janvier 2027."""
+
+    def test_matricule_de_forme_invalide_refuse_par_sa_ligne(self):
+        for feuille in ("Agents", "Dossier JED", "Contrats"):
+            with self.subTest(feuille):
+                c = copy.deepcopy(contenu())
+                rang = [l["Matricule"] for l in lignes(feuille, c)].index("T-S13") + 2
+                ligne_de(feuille, c, "T-S13")["Matricule"] = "Nom Décalé"
+                plan, anomalies, signalements = controler(c)
+                self.assertNotIn("Nom Décalé", plan)
+                self.assertIn((f"{feuille} ligne {rang}", "matricule"), champs(anomalies))
+                for badge, _champ, motif in anomalies + signalements:
+                    self.assertNotIn("Nom Décalé", badge + motif)
+
+    def test_age_minimum_a_la_date_d_entree(self):
+        c = copy.deepcopy(contenu())
+        ligne_de("Agents", c, "T-S03")["Date d'entrée"] = "1995-01-01"  # né en 1990
+        self.assertIn(("T-S03", "date_entree"), champs(controler(c)[1]))
+
+    def test_dernier_contrat_futur_accepte_et_signale(self):
+        jour = lambda n: (AUJOURD_HUI + timedelta(days=n)).isoformat()  # noqa: E731
+        c = copy.deepcopy(contenu())
+        ligne_de("Contrats", c, "T-S03", 1).update({"Début": jour(30), "Fin": jour(300),
+                                                     "Déposé à l'inspection le": ""})
+        ligne_de("Contrats", c, "T-S03", 0)["Fin"] = jour(29)
+        plan, anomalies, signalements = controler(c)
+        self.assertEqual(anomalies, [])
+        self.assertIn(("T-S03", "contrats"), champs(signalements))
+        self.assertTrue(any("futur" in m for b, _c, m in signalements if b == "T-S03"))

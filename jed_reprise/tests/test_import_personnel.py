@@ -276,6 +276,21 @@ class ModeleDuClasseurTests(ImportPersonnelTests):
         contrats_t_s03 = [r for r in classeur["Contrats"].iter_rows(min_row=2, values_only=True) if r[0] == "T-S03"]
         self.assertEqual(len(contrats_t_s03), 2)
 
+    def test_listes_acceptees_par_l_import_et_justificatifs_sans_date(self):
+        import openpyxl
+
+        self.importer()
+        DossierSocle.objects.filter(employe_id=Employee.objects.get(badge_id="T-S03").pk).update(
+            justificatifs_recus=True, justificatifs_le=None)
+        sortie, texte = self.modele()
+        listes = openpyxl.load_workbook(sortie)["Listes"]
+        colonne = [c.value for c in listes[1]].index("Type de contrat") + 1
+        valeurs = {listes.cell(r, colonne).value for r in range(2, listes.max_row + 1)} - {None, ""}
+        self.assertTrue({"Prestation", "Vacation"} <= valeurs)
+        self.assertFalse(any("(" in v for v in valeurs))
+        self.assertIn("Dossiers « justificatifs reçus » sans date (décochés à l'import si la date reste vide) : 1",
+                      texte)
+
     def test_refuse_le_depot_et_ecrit_en_600(self):
         from django.conf import settings
 
@@ -305,3 +320,159 @@ class ModeleDuClasseurTests(ImportPersonnelTests):
     test_s16_fichier_fautif_rien_n_est_ecrit = test_case_vide_efface = None
     test_veuvage_saisi_a_l_ecran_non_ecrase = test_contrat_de_horilla_absent_du_fichier_signale_et_garde = None
     test_aucun_contrat_vide_cree_par_horilla = None
+
+
+class RelectureImportTests(ImportPersonnelTests):
+    """Points de la relecture et décisions du chef de projet du 1er janvier 2027."""
+
+    def contenu(self):
+        return copy.deepcopy(cas_reference.feuilles(AUJOURD_HUI))
+
+    def ligne(self, contenu, feuille, badge, rang=0):
+        return [l for l in contenu[feuille][1] if l["Matricule"] == badge][rang]
+
+    def echec(self, *options, contenu=None):
+        with self.assertRaises(CommandError) as erreur:
+            self.importer(*options, contenu=contenu)
+        return str(erreur.exception)
+
+    # C1 : contrat en cours de Horilla absent du fichier : bloqué, message clair, rien d'écrit.
+    def test_contrat_en_cours_absent_du_fichier_bloque(self):
+        self.importer()
+        contenu = self.contenu()
+        second = self.ligne(contenu, "Contrats", "T-S03", 1)
+        contenu["Contrats"][1].remove(second)
+        message = self.echec(contenu=contenu)
+        self.assertIn("T-S03 contrats : contrat en cours dans Horilla absent du fichier", message)
+        self.assertEqual([c.contract_status for c in contrats("T-S03")], ["expired", "active"])
+
+    # C2 : date de début corrigée au second import : le même contrat est réécrit.
+    def test_date_de_debut_corrigee(self):
+        self.importer()
+        avant = [c.pk for c in contrats("T-S03")] + [c.pk for c in contrats("T-S12")]
+        contenu = self.contenu()
+        self.ligne(contenu, "Contrats", "T-S12")["Début"] = jour(-700).isoformat()
+        self.ligne(contenu, "Contrats", "T-S03", 0)["Début"] = jour(-530).isoformat()
+        rapport = self.importer(contenu=contenu)
+        self.assertEqual([c.pk for c in contrats("T-S03")] + [c.pk for c in contrats("T-S12")], avant)
+        self.assertEqual(contrats("T-S12")[0].contract_start_date, jour(-700))
+        self.assertEqual(contrats("T-S03")[0].contract_start_date, jour(-530))
+        self.assertIn("T-S12 contrats : ligne 6 : date de début corrigée", rapport)
+
+    # C4 : comptes administrateurs jamais désactivés ; seuil de désactivations ; pas de compte créé.
+    def test_compte_administrateur_absent_non_desactive(self):
+        utilisateur = self.november.employee_user_id
+        utilisateur.is_superuser = True
+        utilisateur.save()
+        rapport = self.importer()
+        november = Employee.objects.entire().get(badge_id="T-S14")
+        self.assertTrue(november.is_active)
+        self.assertTrue(november.employee_user_id.is_active)
+        self.assertIn("Agents désactivés : 0", rapport)
+        self.assertIn("T-S14 matricule : compte administrateur absent du fichier : non désactivé", rapport)
+
+    def test_seuil_de_desactivations(self):
+        for i in range(10):
+            self.agent_existant(f"T-X{i:02d}", "Extra", "Animateur", "Vacataire")
+        message = self.echec()
+        self.assertIn("11 agents à désactiver", message)
+        self.assertTrue(Employee.objects.get(badge_id="T-X00").is_active)
+        self.assertIn("anomalie", self.echec("--desactivations", "10").lower())
+        rapport = self.importer("--desactivations", "11")
+        self.assertIn("Agents désactivés : 11", rapport)
+
+    def test_absent_sans_compte_desactive_sans_creer_de_compte(self):
+        from horilla_auth.models import HorillaUser
+
+        utilisateur = self.november.employee_user_id
+        Employee.objects.filter(pk=self.november.pk).update(employee_user_id=None)
+        utilisateur.delete()
+        comptes = HorillaUser.objects.count()
+        self.importer()
+        november = Employee.objects.entire().get(badge_id="T-S14")
+        self.assertFalse(november.is_active)
+        self.assertIsNone(november.employee_user_id)
+        self.assertEqual(HorillaUser.objects.count(), comptes + 3)  # les trois agents créés seulement
+
+    # C5 : le contrat vide réutilisé suit la nouvelle situation professionnelle.
+    def test_contrat_reutilise_aligne_sur_la_situation(self):
+        self.importer()
+        (contrat,) = contrats("T-S12")
+        self.assertEqual((contrat.department, contrat.job_position, contrat.job_role),
+                         (self.postes["Assistante de direction"].department_id,
+                          self.postes["Assistante de direction"], None))
+
+    # C6 : tout ou rien quand un agent est refusé pendant l'écriture, après d'autres.
+    def test_refus_pendant_l_ecriture_annule_tout(self):
+        contenu = self.contenu()
+        self.ligne(contenu, "Agents", "T-S13")["Téléphone"] = "+221" + "0" * 60
+        message = self.echec(contenu=contenu)
+        self.assertIn("T-S13", message)
+        self.assertFalse(Employee.objects.entire().filter(badge_id="T-S01").exists())
+        self.assertTrue(Employee.objects.get(badge_id="T-S14").is_active)
+
+    def test_valeur_deja_prise_par_un_agent_hors_fichier(self):
+        contenu = self.contenu()
+        self.ligne(contenu, "Agents", "T-S07")["Courriel professionnel"] = "t-s14@exemple.test"
+        self.assertIn("T-S07 courriel : déjà pris par un agent absent du fichier", self.echec(contenu=contenu))
+
+    def test_courriel_modifie(self):
+        self.importer()
+        contenu = self.contenu()
+        self.ligne(contenu, "Agents", "T-S01")["Courriel professionnel"] = "nouveau-s01@exemple.test"
+        rapport = self.importer(contenu=contenu)
+        utilisateur = Employee.objects.get(badge_id="T-S01").employee_user_id
+        self.assertEqual((utilisateur.email, utilisateur.username),
+                         ("nouveau-s01@exemple.test", "t-s01@exemple.test"))
+        self.assertIn("T-S01 courriel : courriel modifié", rapport)
+
+    def test_agent_inactif_reactive(self):
+        self.importer()
+        contenu = self.contenu()
+        contenu["Agents"][1].append(dict(self.ligne(contenu, "Agents", "T-S13"), Matricule="T-S14",
+                                         **{"Courriel professionnel": "t-s14@exemple.test"}))
+        contenu["Dossier JED"][1].append(dict(self.ligne(contenu, "Dossier JED", "T-S13"), Matricule="T-S14",
+                                              **{"N° IPRES": "IP-S14"}))
+        contenu["Contrats"][1].append({"Matricule": "T-S14", "Type de contrat": "CDI",
+                                       "Début": jour(-2000).isoformat()})
+        rapport = self.importer(contenu=contenu)
+        november = Employee.objects.get(badge_id="T-S14")
+        self.assertTrue(november.employee_user_id.is_active)
+        self.assertIn("T-S14 matricule : agent inactif réactivé", rapport)
+
+    def test_droits_retires_quand_l_agent_n_est_plus_permanent(self):
+        self.importer()
+        self.assertTrue(AvailableLeave.objects.filter(employee_id__badge_id="T-S13").exists())
+        contenu = self.contenu()
+        self.ligne(contenu, "Agents", "T-S13")["Type d'emploi"] = "Vacataire"
+        rapport = self.importer(contenu=contenu)
+        self.assertFalse(AvailableLeave.objects.filter(employee_id__badge_id="T-S13").exists())
+        self.assertNotIn("Droits à congé retirés : 0", rapport)
+
+    def test_compte_orphelin_au_meme_courriel_signale(self):
+        from horilla_auth.models import HorillaUser
+
+        HorillaUser.objects.create_user(username="t-s01@exemple.test", password="x-fictif-123")
+        rapport = self.importer()
+        self.assertIn("T-S01 courriel : un compte de connexion porte déjà ce courriel", rapport)
+
+    def test_essai_a_blanc_sans_aucun_effet(self):
+        from horilla_auth.models import HorillaUser
+
+        def etat():
+            return (HorillaUser.objects.count(), AvailableLeave.objects.count(), Contract.objects.entire().count(),
+                    EmployeeWorkInformation.history.count(), Employee.objects.entire().filter(is_active=True).count())
+
+        avant = etat()
+        self.importer("--simuler")
+        self.assertEqual(etat(), avant)
+
+    # Contrat qui commence dans le futur : brouillon ; le contrat en cours reste actif.
+    def test_dernier_contrat_futur_en_brouillon(self):
+        contenu = self.contenu()
+        self.ligne(contenu, "Contrats", "T-S03", 0)["Fin"] = jour(29).isoformat()
+        self.ligne(contenu, "Contrats", "T-S03", 1).update({"Début": jour(30).isoformat(),
+                                                            "Fin": jour(300).isoformat(),
+                                                            "Déposé à l'inspection le": ""})
+        self.importer(contenu=contenu)
+        self.assertEqual([c.contract_status for c in contrats("T-S03")], ["active", "draft"])

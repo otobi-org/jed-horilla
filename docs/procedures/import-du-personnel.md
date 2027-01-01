@@ -64,17 +64,21 @@ Matricule, type de contrat, début, fin, fin de la période d'essai, déposé à
 | --- | --- |
 | Matricule connu | fiche, situation professionnelle, banque, dossier JED réécrits d'après le fichier |
 | Matricule nouveau | agent créé, avec son compte de connexion (identifiant : le courriel) |
-| Agent de Horilla absent du fichier | désactivé ; son compte est désactivé ; rien n'est supprimé |
-| Contrats de l'agent | contrats vides créés par Horilla remplacés ; contrats du fichier créés ou réécrits ; un contrat de Horilla absent du fichier est signalé, pas supprimé (question ci-dessous) |
-| Courriel modifié | l'identifiant de connexion suit (à confirmer : comptes liés à Microsoft 365) |
+| Agent de Horilla absent du fichier | désactivé ; son compte est désactivé ; rien n'est supprimé ; aucun compte n'est créé pour lui. Un compte administrateur (superutilisateur ou « staff ») n'est jamais désactivé : il est signalé. Au-delà de 10 agents à désactiver, l'import est bloqué sauf si `--desactivations N` annonce le nombre exact |
+| Contrats de l'agent | rapprochés par date de début ; si des dates ont changé et qu'il reste autant de contrats repris que de lignes, rapprochés dans l'ordre (« date de début corrigée », signalé) ; le contrat vide créé par Horilla devient le dernier contrat du fichier ; les autres sont créés. Le contrat en cours suit le département, le poste et le rôle de la situation professionnelle |
+| Statut des contrats | échu si sa fin est passée ou si le contrat suivant a commencé ; brouillon s'il commence dans le futur (le contrat en cours le reste) ; en cours sinon |
+| Contrat de Horilla absent du fichier | échu ou brouillon : signalé et conservé (et signalé s'il chevauche un contrat du fichier). **En cours : anomalie, l'import est annulé** ; les RH l'ajoutent au fichier ou le clôturent à l'écran |
+| Dossier JED, justificatifs | « Justificatifs reçus le » vide : la case « justificatifs reçus » est décochée. Le modèle compte les dossiers cochés sans date avant l'envoi aux RH |
+| Courriel modifié | la fiche et le compte prennent le nouveau courriel ; l'identifiant de connexion ne change pas (question 4) ; signalé |
+| Nouvel agent dont le courriel est déjà l'identifiant d'un compte | Horilla lui donne un identifiant tiré au hasard ; signalé |
 
 Pendant l'import, le signal de Horilla qui crée un contrat vide est débranché, dans le seul processus de l'import.
 
 ## Contrôles
 
-Bloquants : matricule en double ; colonne absente ou renommée ; colonne obligatoire vide ; valeur hors liste (département, poste dans son département, type d'emploi, type de contrat, type de pièce, catégorie, échelon, situation) ; date illisible, dans le futur quand elle ne peut pas l'être, âge hors de 14 à 80 ans (seuil à confirmer) ; responsable inconnu, inactif, lui-même, ou cycle de responsables ; courriel en double ou déjà pris ; N° IPRES, N° CSS, matricule du registre ou numéro de compte en double ; contrat : fin avant le début, CDD sans fin, CDI avec une fin, contrats qui se chevauchent, essai hors du contrat ; agent actif sans contrat repris, sauf Prestation / Vacation en attente.
+Bloquants : matricule vide, en double ou de forme invalide (la ligne est alors désignée par son rang, jamais par son contenu) ; colonne absente ou renommée ; colonne obligatoire vide ; valeur hors liste (département, poste dans son département, type d'emploi, type de contrat, type de pièce, catégorie, échelon, situation) ; date illisible, dans le futur quand elle ne peut pas l'être, âge hors de 14 à 80 ans, moins de 14 ans à la date d'entrée (seuils à confirmer) ; responsable inconnu, inactif, lui-même, ou cycle de responsables ; courriel en double ou déjà pris ; N° IPRES, N° CSS, matricule du registre ou numéro de compte en double ; contrat : fin avant le début, CDD sans fin, CDI avec une fin, contrats qui se chevauchent, essai hors du contrat, contrat antérieur sans fin ou qui commence dans le futur ; agent actif sans contrat repris, sauf Prestation / Vacation en attente ; contrat en cours de Horilla absent du fichier ; plus de 10 désactivations non annoncées, ou un nombre annoncé différent ; valeur unique déjà prise par un agent absent du fichier.
 
-Signalés sans bloquer : début du premier contrat différent de la date d'entrée ; dernier contrat échu pour un agent actif ; lignes Prestation et Vacation en attente de décision.
+Signalés sans bloquer : début du premier contrat différent de la date d'entrée ; dernier contrat échu pour un agent actif ; dernier contrat qui commence dans le futur ; lignes Prestation et Vacation en attente de décision ; date de début corrigée ; compte administrateur absent du fichier.
 
 Les limites légales du CDD ne bloquent pas l'import : ce sont les alertes de `jed_socle`, consultées après l'import.
 
@@ -114,7 +118,7 @@ Premier essai, le 1er janvier 2027, avec le classeur pré-rempli depuis Horilla 
 
 - nombre d'agents actifs, créés, désactivés ; égal au fichier ;
 - chaque agent actif a un poste, un département, un responsable (sauf direction), une date d'entrée, un contrat en cours (sauf Prestation / Vacation en attente), un dossier JED ;
-- aucun contrat vide restant ; aucun contrat à salaire non nul (tant que la paie n'est pas reprise) ;
+- aucun contrat vide restant, sauf pour les agents Prestation / Vacation en attente (leur contrat vide reste en cours, signalé « conservé ») ; aucun contrat à salaire non nul (tant que la paie n'est pas reprise) ;
 - droits à congé cohérents avec les nouvelles dates et types d'emploi ;
 - alertes de contrats : comptées et transmises aux RH ;
 - second essai à blanc du même fichier : aucun changement.
@@ -126,4 +130,19 @@ Premier essai, le 1er janvier 2027, avec le classeur pré-rempli depuis Horilla 
 3. **Congés** : oui, l'import recalcule les droits à congé des agents dont le type d'emploi, le genre ou la date d'entrée change : il retire les droits qui ne s'appliquent plus (seulement si l'agent n'a aucune demande sur ce type) et attribue les nouveaux.
 4. **Identifiant de connexion et Microsoft 365** : en attente. D'ici là, l'identifiant (aujourd'hui le courriel, pour les 184 agents) ne change pas à l'import ; un courriel modifié met à jour la fiche et le compte, et il est signalé sans bloquer.
 5. **Agents désactivés** : leur compte de connexion est désactivé aussi.
-6. **Âge minimum à l'entrée** : en attente ; 14 ans d'ici là.
+6. **Âge minimum à l'entrée** : en attente ; 14 ans d'ici là, contrôlé à la date d'entrée.
+
+Après la relecture (1er janvier 2027) :
+
+7. **Contrat en cours de Horilla absent du fichier** : bloqué, avec un message clair (Horilla interdit deux contrats en cours). Précise la réponse 2, qui vaut pour les contrats échus ou en brouillon.
+8. **Justificatifs** : une date vide veut dire « non reçus ».
+9. **Désactivations** : les comptes administrateurs sont protégés ; au-delà de 10, le nombre exact est exigé (`--desactivations`).
+10. **Contrat qui commence dans le futur** : enregistré en brouillon, le contrat en cours reste actif. Le brouillon se passe en cours à l'écran, ou au prochain import une fois son début arrivé.
+
+## Limites connues
+
+- Le matricule tient compte des majuscules : « jed-001 » et « JED-001 » sont deux agents (question ouverte).
+- Deux agents du fichier qui échangent leur courriel ou leur N° IPRES : refusé par l'unicité en base ; passer par un import intermédiaire.
+- La relecture après écriture vérifie les champs clés (identité, poste, date d'entrée, responsable, N° IPRES, dates de début des contrats), pas chaque champ.
+- Le veuvage n'existe que dans le dossier JED : la fiche Horilla garde la situation du fichier.
+- L'essai à blanc tient des verrous pendant sa durée : le lancer sur la base en service hors des heures d'usage, ou sur la base de répétition.
