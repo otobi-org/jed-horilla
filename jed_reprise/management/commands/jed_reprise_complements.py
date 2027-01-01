@@ -1,7 +1,8 @@
 """
 Complète les dossiers des agents existants à partir du classeur rempli par les RH,
-ou des dates de naissance du registre (--registre). Plan :
-docs/lots/L2/plan-reprise-complements.md.
+ou des dates de naissance du registre (--registre). Plans :
+docs/lots/L2/plan-reprise-complements.md, et docs/lots/L2/plan-reprise-socle.md pour
+les champs du dossier JED (jed_socle).
 
     python manage.py jed_reprise_complements ../donnees-jed/completude.xlsx --simuler \
         --settings=jed_config.settings
@@ -28,9 +29,13 @@ from employee.models import Employee, EmployeeBankDetails, EmployeeWorkInformati
 from jed_fiches_poste.models import tout
 from jed_reprise.complements import (
     CHAMPS,
+    CHAMPS_SOCLE,
     CLE,
     RANG,
+    CategorieRef,
     References,
+    cle_liste,
+    forme_numero,
     age,
     designation,
     lire_classeur,
@@ -40,6 +45,8 @@ from jed_reprise.complements import (
 )
 from jed_reprise.lecture import FichierRepriseInvalide
 from jed_reprise.management.commands.jed_reprise_employes import contrats_existants
+from jed_socle import regles
+from jed_socle.models import Categorie, DossierSocle, TypePiece
 
 CHAMPS_BANQUE = ("bank_name", "branch", "account_number", "any_other_code1")
 AGE_MIN_A_L_ENTREE = 14
@@ -98,7 +105,22 @@ def references():
     for poste in tout(JobPosition).select_related("department_id"):
         if poste.department_id:
             postes.setdefault(poste.department_id.department, set()).add(poste.job_position)
-    return References(actifs=actifs, inactifs=inactifs - actifs, departement=departement, postes=postes)
+    types_piece = {}
+    for piece in TypePiece.objects.filter(actif=True):
+        types_piece[cle_liste(piece.code)] = piece.code
+        types_piece.setdefault(cle_liste(piece.libelle), piece.code)
+    categories = {}
+    for categorie in Categorie.objects.filter(actif=True).prefetch_related("echelons"):
+        echelons = {}
+        for echelon in categorie.echelons.all():
+            if echelon.actif:
+                echelons[cle_liste(echelon.code)] = echelon.pk
+                echelons.setdefault(cle_liste(echelon.libelle), echelon.pk)
+        ref = CategorieRef(pk=categorie.pk, cadre=categorie.cadre, echelons=echelons)
+        for cle in {cle_liste(categorie.code), cle_liste(categorie.libelle)}:
+            categories.setdefault(cle, []).append(ref)
+    return References(actifs=actifs, inactifs=inactifs - actifs, departement=departement, postes=postes,
+                      types_piece=types_piece, categories=categories)
 
 
 def liste_de_champs(valeur):
@@ -109,6 +131,16 @@ def liste_de_champs(valeur):
     if inconnus:
         raise CommandError(f"Champs inconnus : {', '.join(inconnus)}. Champs admis : {', '.join(CHAMPS)}.")
     return champs
+
+
+# Une colonne qui alimente deux champs : son anomalie concerne l'un et l'autre.
+CHAMPS_D_UNE_COLONNE = {"situation": {"situation", "situation_jed"}}
+
+
+def concerne(champ, champs):
+    if champ not in CHAMPS:
+        return True
+    return bool(CHAMPS_D_UNE_COLONNE.get(champ, {champ}) & set(champs))
 
 
 class Command(BaseCommand):
@@ -181,7 +213,10 @@ class Command(BaseCommand):
                     a_traiter[badge] = None
                 continue
             valeurs, defauts = normaliser(ligne, refs, aujourd_hui)
-            anomalies.extend(defauts)
+            # Une anomalie sur un champ écarté par --champs ne bloque pas (décision du 1er janvier 2027 :
+            # importer le reste sans la classification tant que la convention manque). Celles qui
+            # portent sur la ligne elle-même (matricule) bloquent toujours.
+            anomalies.extend(d for d in defauts if concerne(d[1], champs))
             a_traiter[badge] = {c: v for c, v in valeurs.items() if c in champs}
 
         infos = {
@@ -236,6 +271,25 @@ class Command(BaseCommand):
                 if numero in vus:
                     anomalies.append((badge, "banque", "numéro de compte en double dans le fichier"))
                 vus.add(numero)
+
+        # Numéros du dossier JED : uniques dans le fichier et parmi les dossiers des autres agents.
+        badge_de = dict(tout(Employee).values_list("pk", "badge_id"))
+        for champ, attribut, normer in (("matricule_registre", "matricule_registre", str),
+                                        ("ipres", "numero_ipres", forme_numero),
+                                        ("css", "numero_css", forme_numero)):
+            pris = {
+                normer(valeur): badge_de.get(employe)
+                for employe, valeur in DossierSocle.objects.exclude(**{f"{attribut}__isnull": True})
+                .values_list("employe_id", attribut)
+            }
+            dans_fichier = Counter(v[champ] for v in a_traiter.values() if v and champ in v)
+            for badge, valeurs in a_traiter.items():
+                if not valeurs or champ not in valeurs:
+                    continue
+                if pris.get(valeurs[champ]) not in (None, badge):
+                    anomalies.append((badge, champ, "déjà enregistré pour un autre agent"))
+                elif dans_fichier[valeurs[champ]] > 1:
+                    anomalies.append((badge, champ, "en double dans le fichier"))
 
         # Responsables : pas de cycle une fois le fichier appliqué.
         chef = {b: getattr(i.reporting_manager_id, "badge_id", None) for b, i in infos.items()}
@@ -336,11 +390,73 @@ class Command(BaseCommand):
             agent_modifie = True
         if "banque" in valeurs:
             self.banque(badge, agent, valeurs["banque"], remplacer, bilan, ecarts)
+        if set(CHAMPS_SOCLE) & set(valeurs):
+            self.socle(badge, agent, valeurs, decider)
 
         if agent_modifie:
             agent.save()
         if info_modifiee:
             info.save()
+
+    def socle(self, badge, agent, valeurs, decider):
+        """Champs du dossier JED ; le dossier est créé s'il n'existe pas."""
+        dossier = DossierSocle.objects.filter(employe_id=agent.pk).select_related("type_piece").first()
+        nouveau = dossier is None
+        if nouveau:
+            dossier = DossierSocle(employe_id=agent.pk)
+        modifie = False
+
+        if "situation_jed" in valeurs:
+            # « célibataire » est la valeur par défaut du modèle : traitée comme absente.
+            absente = nouveau or (dossier.situation == regles.CELIBATAIRE
+                                  and valeurs["situation_jed"] != regles.CELIBATAIRE)
+            if decider("situation_jed", dossier.situation, valeurs["situation_jed"], absente=absente):
+                dossier.situation = valeurs["situation_jed"]
+                modifie = True
+        if "matricule_registre" in valeurs and decider("matricule_registre", dossier.matricule_registre,
+                                                        valeurs["matricule_registre"]):
+            dossier.matricule_registre = valeurs["matricule_registre"]
+            modifie = True
+        for champ, attribut in (("ipres", "numero_ipres"), ("css", "numero_css")):
+            if champ in valeurs:
+                actuel = forme_numero(getattr(dossier, attribut)) or None
+                if decider(champ, actuel, valeurs[champ]):
+                    setattr(dossier, attribut, valeurs[champ])
+                    modifie = True
+        if "piece" in valeurs:
+            nouvelle = valeurs["piece"]
+            actuelle = None
+            if dossier.type_piece_id or dossier.numero_piece:
+                actuelle = {"type_piece": getattr(dossier.type_piece, "code", None),
+                            "numero_piece": dossier.numero_piece}
+                if (actuelle["type_piece"] == nouvelle["type_piece"]
+                        and forme_numero(actuelle["numero_piece"]) == forme_numero(nouvelle["numero_piece"])):
+                    actuelle = nouvelle  # même pièce écrite autrement : inchangée
+            if decider("piece", actuelle, nouvelle):
+                dossier.type_piece = TypePiece.objects.get(code=nouvelle["type_piece"])
+                dossier.numero_piece = nouvelle["numero_piece"]
+                modifie = True
+        if "nationalite" in valeurs and decider("nationalite", dossier.nationalite, valeurs["nationalite"]):
+            dossier.nationalite = valeurs["nationalite"]
+            modifie = True
+        if "classification" in valeurs:
+            nouvelle = valeurs["classification"]
+            if dossier.categorie_id is None:
+                actuelle, absente = None, True
+            elif dossier.categorie_id == nouvelle["categorie"] and nouvelle["echelon"] is None:
+                actuelle, absente = nouvelle, False  # même catégorie, échelon non fourni : inchangée
+            elif dossier.categorie_id == nouvelle["categorie"] and dossier.echelon_id is None:
+                actuelle, absente = None, True  # échelon ajouté à la même catégorie : complétée
+            else:
+                actuelle = {"categorie": dossier.categorie_id, "echelon": dossier.echelon_id}
+                absente = False
+            if decider("classification", actuelle, nouvelle, absente=absente):
+                dossier.categorie_id = nouvelle["categorie"]
+                dossier.echelon_id = nouvelle["echelon"]
+                modifie = True
+
+        if modifie:
+            dossier.save()  # full_clean : un refus remonte en anomalie par appliquer()
 
     def banque(self, badge, agent, nouvelle, remplacer, bilan, ecarts):
         """Décision sous-champ par sous-champ : un sous-champ vide est complété, un différent est un écart."""
@@ -390,6 +506,18 @@ class Command(BaseCommand):
                 valeur = {k: v or None for k, v in valeur.items()}
             elif champ == "poste":
                 lue = info.job_position_id_id
+            elif champ in CHAMPS_SOCLE:
+                dossier = DossierSocle.objects.filter(employe_id=agent.pk).first()
+                lue = {
+                    "situation_jed": lambda: dossier.situation,
+                    "matricule_registre": lambda: dossier.matricule_registre,
+                    "ipres": lambda: dossier.numero_ipres,
+                    "css": lambda: dossier.numero_css,
+                    "piece": lambda: {"type_piece": getattr(dossier.type_piece, "code", None),
+                                      "numero_piece": dossier.numero_piece},
+                    "nationalite": lambda: dossier.nationalite,
+                    "classification": lambda: {"categorie": dossier.categorie_id, "echelon": dossier.echelon_id},
+                }[champ]() if dossier else None
             else:
                 lue = {
                     "date_entree": lambda: info.date_joining,

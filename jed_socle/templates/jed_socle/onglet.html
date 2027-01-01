@@ -10,6 +10,8 @@
         <table class="oh-table" style="width:100%;margin-bottom:1rem">
             <tbody>
                 <tr><th colspan="2" style="text-align:left;padding:.5rem">{% trans "Identifiers" %}</th></tr>
+                <tr><td style="padding:.25rem .5rem">{% trans "Register number" %}</td><td>{{ dossier.matricule_registre|default:"—" }}</td></tr>
+                <tr><td style="padding:.25rem .5rem">{% trans "Nationality" %}</td><td>{{ dossier.nationalite|default:"—" }}</td></tr>
                 <tr><td style="padding:.25rem .5rem">{% trans "Identity document" %}</td><td>{{ dossier.type_piece|default:"—" }} {{ dossier.numero_piece }}</td></tr>
                 <tr><td style="padding:.25rem .5rem">{% trans "IPRES number" %}</td><td>{{ dossier.numero_ipres|default:"—" }}</td></tr>
                 <tr><td style="padding:.25rem .5rem">{% trans "CSS number" %}</td><td>{{ dossier.numero_css|default:"—" }}</td></tr>

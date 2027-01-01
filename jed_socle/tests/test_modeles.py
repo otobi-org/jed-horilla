@@ -306,3 +306,31 @@ class CommandeAlertesTests(Preparation):
 
         with self.assertRaises(CommandError):
             call_command("jed_socle_alertes", "--date", "2027-01-15")
+
+
+class ChampsDuRegistreTests(TestCase):
+    """Matricule du registre et nationalité (décision du 1er janvier 2027)."""
+
+    def setUp(self):
+        from base.models import Company
+
+        Company.objects.create(company="Société Test", hq=True)
+        self.a = Employee.objects.create(employee_first_name="Agent", employee_last_name="Un", email="a@exemple.test",
+                                         phone="000000000")
+        self.b = Employee.objects.create(employee_first_name="Agent", employee_last_name="Deux",
+                                         email="b@exemple.test", phone="000000000")
+
+    def test_champs_enregistres(self):
+        dossier = DossierSocle.objects.create(employe=self.a, matricule_registre=" R-1 ", nationalite="Fictive")
+        dossier.refresh_from_db()
+        self.assertEqual((dossier.matricule_registre, dossier.nationalite), ("R-1", "Fictive"))
+
+    def test_matricule_du_registre_unique_et_vide_permis(self):
+        from django.core.exceptions import ValidationError
+
+        DossierSocle.objects.create(employe=self.a, matricule_registre="R-1")
+        with self.assertRaises(ValidationError):
+            DossierSocle.objects.create(employe=self.b, matricule_registre="R-1")
+        DossierSocle.objects.filter(employe_id=self.a.pk).update(matricule_registre=None)
+        DossierSocle.objects.create(employe=self.b, matricule_registre="")
+        self.assertIsNone(DossierSocle.objects.get(employe_id=self.b.pk).matricule_registre)

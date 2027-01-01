@@ -274,3 +274,10 @@ Fait : avec l'accord du chef de projet, sauvegarde (489 tables), fusion de lot-L
 Vérifié : services actifs ; page de connexion 200, pages JED redirigées vers la connexion sans session ; avec le compte administrateur (le groupe RH n'a aucun membre), page des alertes, onglet « Dossier JED » et lien depuis la fiche de l'agent en 200 ; groupes RH et Responsable RH : 27 droits jed_socle chacun ; aucune erreur dans le journal du service.
 Reste : confirmation des valeurs des tables datées (comptable, RH) ; liste des catégories et échelons ; membres du groupe RH ; reprise des données du dossier et des vrais contrats.
 Pour : le chef de projet, les RH, le comptable.
+
+### 2027-01-01 — Claude (session principale) — reprise des champs du dossier JED
+Fait : plan `docs/lots/L2/plan-reprise-socle.md` (décisions du chef de projet du 1er janvier 2027). `jed_reprise_complements` importe maintenant matricule du registre, N° IPRES, N° CSS, pièce d'identité, nationalité, classification et situation du dossier JED depuis le classeur des RH ; `jed_reprise_modele` les pré-remplit et liste les types de pièce. `jed_socle` : champs `matricule_registre` (unique) et `nationalite`, migration 0002 (deux colonnes, réversible), onglet et traductions. `--champs` : une anomalie sur un champ non retenu ne bloque plus.
+Vérifié : 215 tests de `jed_reprise` et `jed_socle` verts (tests écrits avant le code) ; migration 0002 défaite puis réappliquée sur la base de test.
+Reste : relecture ; mise en service (migration 0002) avec l'accord du chef de projet ; essai à blanc sur la base en service seulement après la migration.
+Questions : forme des numéros IPRES, CSS et de pièce (RH) ; définition de l'enfant à charge (RH) ; convention et catégories (RH, comptable).
+Pour : jed-relecteur, puis le chef de projet.
