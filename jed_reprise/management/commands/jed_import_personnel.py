@@ -1,0 +1,429 @@
+"""
+Import complet du personnel depuis le classeur des RH (procédure :
+docs/procedures/import-du-personnel.md ; plan : docs/lots/L2/plan-import-personnel.md).
+
+    python manage.py jed_import_personnel ../donnees-jed/personnel.xlsx --simuler \
+        --settings=jed_config.settings
+
+Le fichier fait foi : pour un agent du fichier, chaque champ importé prend la
+valeur du fichier, case vide comprise. Un matricule inconnu crée l'agent ; un
+agent actif absent du fichier est désactivé, son compte aussi ; rien n'est
+supprimé, sauf des coordonnées bancaires effacées par le fichier et des droits à
+congé qui ne sont plus dus (sans demande). Une anomalie annule tout. La sortie ne
+cite que des matricules, des champs et des totaux.
+"""
+
+from collections import Counter
+from datetime import date
+from pathlib import Path
+
+from django.core.exceptions import ValidationError
+from django.core.management.base import BaseCommand, CommandError
+from django.db import DatabaseError, transaction
+
+from base.models import Company, EmployeeType, JobPosition
+from employee.models import Employee, EmployeeBankDetails, EmployeeWorkInformation
+from jed_conges.attribution import recalculer
+from jed_fiches_poste.models import tout
+from jed_reprise import personnel
+from jed_reprise.complements import cle_liste, forme_numero
+from jed_reprise.management.commands.jed_reprise_complements import references as references_complements
+from jed_reprise.management.commands.jed_reprise_complements import sans_contrat_automatique
+from jed_socle import regles
+from jed_socle.models import ContratSocle, DossierSocle, TypeContrat, TypePiece
+
+STATUT_EN_COURS, STATUT_ECHU = "active", "expired"
+
+
+class Annulation(Exception):
+    """Lève pour annuler la transaction (essai à blanc ou anomalie)."""
+
+
+class Refus(Exception):
+    """Un enregistrement refusé pour un agent : devient une anomalie."""
+
+    def __init__(self, champ, motif):
+        super().__init__(motif)
+        self.champ, self.motif = champ, motif
+
+
+def references_personnel():
+    complements = references_complements()
+    postes = {}
+    for poste in tout(JobPosition).select_related("department_id"):
+        if poste.department_id:
+            postes.setdefault(poste.department_id.department, set()).add(poste.job_position)
+    types_contrat = {}
+    for type_contrat in TypeContrat.objects.filter(actif=True):
+        valeur = (type_contrat.code, type_contrat.duree_limitee)
+        types_contrat[cle_liste(type_contrat.code)] = valeur
+        types_contrat.setdefault(cle_liste(type_contrat.libelle), valeur)
+    return personnel.ReferencesPersonnel(
+        postes=postes,
+        types_emploi=set(EmployeeType.objects.values_list("employee_type", flat=True)),
+        types_contrat=types_contrat,
+        types_piece=complements.types_piece,
+        categories=complements.categories,
+        categories_libelle=complements.categories_libelle,
+    )
+
+
+def changer(objet, valeurs):
+    """Pose les valeurs ; rend la liste des attributs qui changent."""
+    changes = []
+    for attribut, valeur in valeurs.items():
+        if getattr(objet, attribut) != valeur:
+            setattr(objet, attribut, valeur)
+            changes.append(attribut)
+    return changes
+
+
+class Command(BaseCommand):
+    help = "Importe le personnel depuis le classeur complet des RH (le fichier fait foi)."
+
+    def add_arguments(self, parser):
+        parser.add_argument("source", help="Classeur .xlsx rempli par les RH, hors du dépôt.")
+        parser.add_argument("--simuler", action="store_true", help="Essai à blanc : tout est fait puis annulé.")
+
+    def handle(self, *args, **options):
+        self.aujourd_hui = date.today()
+        try:
+            feuilles = personnel.lire_classeur_personnel(Path(options["source"]))
+        except (OSError, ValueError) as erreur:
+            raise CommandError(f"Classeur illisible : {erreur}") from None
+
+        refs = references_personnel()
+        plan, anomalies, signalements = personnel.controler_fichier(feuilles, refs, self.aujourd_hui)
+        self.anomalies, self.signalements = anomalies, signalements
+        self.controler_base(plan)
+
+        self.bilan = Counter()
+        self.lignes_agents = len(feuilles["Agents"])
+        try:
+            with transaction.atomic(), sans_contrat_automatique():
+                if not self.anomalies:
+                    self.ecrire(plan)
+                    if not self.anomalies:
+                        self.relire(plan)
+                if options["simuler"] or self.anomalies:
+                    raise Annulation
+        except Annulation:
+            pass
+
+        self.rapport(options)
+        if self.anomalies and not options["simuler"]:
+            raise CommandError(
+                f"Import annulé : {len(self.anomalies)} anomalie(s), rien n'a été écrit. Premières : "
+                + "; ".join(f"{b} {c} : {m}" for b, c, m in self.anomalies[:10])
+            )
+
+    # --- contrôles qui demandent la base ----------------------------------------
+
+    def controler_base(self, plan):
+        """Valeurs uniques déjà prises par un agent qui n'est pas dans le fichier."""
+        hors_fichier = tout(Employee).exclude(badge_id__in=list(plan))
+        courriels = {c.lower() for c in hors_fichier.exclude(email__isnull=True).values_list("email", flat=True)}
+        comptes = {forme_numero(n) for n in tout(EmployeeBankDetails).filter(employee_id__in=hors_fichier)
+                   .exclude(account_number__isnull=True).values_list("account_number", flat=True)}
+        ids_hors = set(hors_fichier.values_list("pk", flat=True))
+        dossiers = DossierSocle.objects.filter(employe_id__in=ids_hors)
+        pris = {
+            "matricule_registre": set(dossiers.exclude(matricule_registre__isnull=True)
+                                      .values_list("matricule_registre", flat=True)),
+            "ipres": {forme_numero(n) for n in dossiers.exclude(numero_ipres__isnull=True)
+                      .values_list("numero_ipres", flat=True)},
+            "css": {forme_numero(n) for n in dossiers.exclude(numero_css__isnull=True)
+                    .values_list("numero_css", flat=True)},
+        }
+        for badge, entree in plan.items():
+            if entree.agent["courriel"] and entree.agent["courriel"].lower() in courriels:
+                self.anomalies.append((badge, "courriel", "déjà pris par un agent absent du fichier"))
+            banque = entree.agent["banque"]
+            if banque and forme_numero(banque["account_number"]) in comptes:
+                self.anomalies.append((badge, "banque", "numéro de compte déjà pris par un agent absent du fichier"))
+            for champ, valeurs in pris.items():
+                if entree.dossier and entree.dossier.get(champ) and entree.dossier[champ] in valeurs:
+                    self.anomalies.append((badge, champ, "déjà pris par un agent absent du fichier"))
+
+    # --- écriture ---------------------------------------------------------------
+
+    def ecrire(self, plan):
+        self.societe = Company.objects.filter(hq=True).first() or Company.objects.first()
+        self.a_recalculer = []
+        agents = {}
+        # 1. Fiches (les responsables doivent exister avant les situations professionnelles).
+        for badge, entree in plan.items():
+            agents[badge] = self.proteger(badge, self.fiche, badge, entree)
+        if self.anomalies:
+            return
+        # 2. Situation professionnelle, banque, dossier JED, contrats.
+        for badge, entree in plan.items():
+            agent = agents[badge]
+            changes = []
+            for etape in (self.situation, self.banque, self.dossier, self.contrats):
+                resultat = self.proteger(badge, etape, agent, entree, agents)
+                changes.extend(resultat or [])
+            if badge in self.crees:
+                continue
+            self.bilan["Agents réécrits" if (changes or badge in self.fiches_changees) else "Agents inchangés"] += 1
+        # 3. Agents absents du fichier.
+        for agent in tout(Employee).filter(is_active=True).exclude(badge_id__in=list(plan)):
+            self.proteger(agent.badge_id, self.desactiver, agent)
+        if self.anomalies:
+            return
+        # 4. Congés des agents créés ou dont la population a changé.
+        bilan = recalculer(self.a_recalculer, self.aujourd_hui)
+        for effet, nombre in bilan.items():
+            self.bilan[f"Droits à congé {effet}"] += nombre
+
+    def proteger(self, badge, etape, *args):
+        """Exécute une étape dans un point de reprise ; un refus devient une anomalie."""
+        try:
+            with transaction.atomic():
+                return etape(*args)
+        except Refus as refus:
+            self.anomalies.append((badge, refus.champ, refus.motif))
+        except ValidationError as erreur:
+            champs = ", ".join(sorted(getattr(erreur, "message_dict", {}) or ["?"]))
+            self.anomalies.append((badge, "enregistrement", f"refusé à l'enregistrement (champs : {champs})"))
+        except DatabaseError as erreur:
+            self.anomalies.append((badge, "enregistrement", f"refusé par la base ({type(erreur).__name__})"))
+        return None
+
+    @property
+    def crees(self):
+        return self.__dict__.setdefault("_crees", set())
+
+    @property
+    def fiches_changees(self):
+        return self.__dict__.setdefault("_fiches_changees", set())
+
+    def fiche(self, badge, entree):
+        a = entree.agent
+        agent = tout(Employee).filter(badge_id=badge).select_related("employee_user_id").first()
+        nouveau = agent is None
+        if nouveau:
+            agent = Employee(badge_id=badge)
+        ancien_courriel = agent.email
+        changes = changer(agent, {
+            "employee_first_name": a["prenom"], "employee_last_name": a["nom"], "gender": a["genre"],
+            "email": a["courriel"], "phone": a["telephone"], "dob": a["date_naissance"],
+            "address": a["adresse"], "marital_status": a["situation"], "children": a["enfants"],
+            "is_active": True,
+        })
+        if nouveau:
+            agent.save()  # Employee.save crée le compte de connexion (identifiant : le courriel)
+            self.crees.add(badge)
+            self.bilan["Agents créés"] += 1
+            self.a_recalculer.append(agent)
+            return agent
+        if changes:
+            agent.save()
+            self.fiches_changees.add(badge)
+            utilisateur = agent.employee_user_id
+            if utilisateur is not None:
+                modifs = changer(utilisateur, {"is_active": True, "email": a["courriel"]})
+                if modifs:
+                    utilisateur.save()
+            if "email" in changes and ancien_courriel:
+                self.signalements.append((badge, "courriel", "courriel modifié : identifiant de connexion inchangé "
+                                                              "(question 4 en attente)"))
+            if "gender" in changes:
+                self.a_recalculer.append(agent)
+            if "is_active" in changes:
+                self.signalements.append((badge, "matricule", "agent inactif réactivé"))
+                self.a_recalculer.append(agent)
+        return agent
+
+    def situation(self, agent, entree, agents):
+        a = entree.agent
+        info = tout(EmployeeWorkInformation).filter(employee_id=agent).first() or EmployeeWorkInformation(
+            employee_id=agent)
+        poste = tout(JobPosition).get(job_position=a["poste"], department_id__department=a["departement"])
+        valeurs = {
+            "department_id_id": poste.department_id_id,
+            "job_position_id_id": poste.pk,
+            "reporting_manager_id_id": agents[a["responsable"]].pk if a["responsable"] else None,
+            "employee_type_id_id": EmployeeType.objects.get(employee_type=a["type_emploi"]).pk,
+            "location": a["site"],
+            "date_joining": a["date_entree"],
+        }
+        if info.company_id_id is None and self.societe:
+            valeurs["company_id_id"] = self.societe.pk
+        changes = changer(info, valeurs)
+        if info.job_role_id_id and info.job_role_id.job_position_id_id != poste.pk:
+            info.job_role_id = None  # un rôle rattaché à un autre poste n'a plus de sens
+            changes.append("job_role_id")
+        if changes or info.pk is None:
+            info.save()
+        if {"employee_type_id_id", "date_joining"} & set(changes) and agent.badge_id not in self.crees:
+            self.a_recalculer.append(agent)
+        return changes
+
+    def banque(self, agent, entree, agents):
+        fiche = tout(EmployeeBankDetails).filter(employee_id=agent).first()
+        nouvelle = entree.agent["banque"]
+        if nouvelle is None:
+            if fiche is not None:
+                fiche.delete()  # case vide : le fichier fait foi
+                return ["banque effacée"]
+            return []
+        valeurs = {k: (v or None) for k, v in nouvelle.items()}
+        if fiche is None:
+            EmployeeBankDetails.objects.create(employee_id=agent, **valeurs)
+            return ["banque"]
+        changes = changer(fiche, valeurs)
+        if changes:
+            fiche.save()
+        return changes
+
+    def dossier(self, agent, entree, agents):
+        d = entree.dossier
+        dossier = DossierSocle.objects.filter(employe_id=agent.pk).first() or DossierSocle(employe_id=agent.pk)
+        situation = entree.agent["situation_jed"]
+        if dossier.situation == regles.VEUF and situation != regles.VEUF:
+            # Le veuvage se saisit à l'écran ; l'import ne l'écrase pas (décision du 1er janvier 2027).
+            self.signalements.append((agent.badge_id, "situation_jed", "veuvage saisi dans le dossier : conservé"))
+            situation = regles.VEUF
+        piece = d["piece"]
+        classification = d["classification"]
+        changes = changer(dossier, {
+            "situation": situation,
+            "matricule_registre": d["matricule_registre"],
+            "numero_ipres": d["ipres"],
+            "numero_css": d["css"],
+            "type_piece_id": TypePiece.objects.get(code=piece["type_piece"]).pk if piece else None,
+            "numero_piece": piece["numero_piece"] if piece else "",
+            "nationalite": d["nationalite"],
+            "categorie_id": classification["categorie"] if classification else None,
+            "echelon_id": classification["echelon"] if classification else None,
+            "conjoint_sans_revenu": d["conjoint_sans_revenu"],
+            "resident": d["resident"],
+            "justificatifs_recus": d["justificatifs_le"] is not None,
+            "justificatifs_le": d["justificatifs_le"],
+        })
+        if changes or dossier.pk is None:
+            dossier.save()
+            self.bilan["Dossiers JED écrits"] += 1
+        return changes
+
+    def contrats(self, agent, entree, agents):
+        from payroll.models.models import Contract
+
+        self.bilan["Contrats en attente de décision des RH"] += entree.en_attente
+        # Contract.save réenregistre la situation professionnelle lue sur l'agent : l'agent est relu
+        # pour que Horilla ne réécrive pas une copie antérieure à l'étape « situation ».
+        agent = tout(Employee).get(pk=agent.pk)
+        existants = list(tout(Contract).filter(employee_id=agent).order_by("contract_start_date", "pk"))
+        par_debut = {c.contract_start_date: c for c in existants}
+        avec_complement = set(ContratSocle.objects.filter(contrat_id__in=[c.pk for c in existants])
+                              .values_list("contrat_id", flat=True))
+        coquilles = [c for c in existants if not c.wage and c.contract_end_date is None
+                     and c.pk not in avec_complement and c.contract_start_date not in
+                     {x["debut"] for x in entree.contrats}]
+        utilises, changes, precedent = set(), [], None
+        cibles = []
+        for rang, ligne in enumerate(entree.contrats):
+            dernier = rang == len(entree.contrats) - 1
+            contrat = par_debut.get(ligne["debut"])
+            if contrat is None and dernier and len(coquilles) == 1:
+                contrat = coquilles[0]
+                self.bilan["Contrats vides réutilisés"] += 1
+            if contrat is None:
+                contrat = Contract(employee_id=agent, wage=0)
+            statut = STATUT_ECHU if (not dernier or (ligne["fin"] and ligne["fin"] < self.aujourd_hui)) \
+                else STATUT_EN_COURS
+            cibles.append((contrat, ligne, statut))
+        # Les contrats échus d'abord : Horilla refuse deux contrats actifs pour un agent.
+        for contrat, ligne, statut in sorted(cibles, key=lambda c: c[2] == STATUT_EN_COURS):
+            nouveau = contrat.pk is None
+            modifs = changer(contrat, {
+                "contract_name": f"{ligne['type']} {ligne['debut'].isoformat()}",
+                "contract_start_date": ligne["debut"],
+                "contract_end_date": ligne["fin"],
+                "contract_status": statut,
+            })
+            if nouveau or modifs:
+                contrat.clean()
+                contrat.save()
+                self.bilan["Contrats créés" if nouveau else "Contrats réécrits"] += 1
+                changes.extend(modifs or ["contrat"])
+            utilises.add(contrat.pk)
+        # Compléments jed_socle, chaînés dans l'ordre des dates de début.
+        for contrat, ligne, _statut in cibles:
+            complement = ContratSocle.objects.filter(contrat_id=contrat.pk).first() or ContratSocle(
+                contrat_id=contrat.pk)
+            modifs = changer(complement, {
+                "type_contrat_id": TypeContrat.objects.get(code=ligne["type"]).pk,
+                "fin_essai": ligne["fin_essai"],
+                "depose_inspection_le": ligne["depose_le"],
+                "contrat_precedent_id": precedent.pk if precedent else None,
+            })
+            if modifs or complement.pk is None:
+                complement.save()
+                changes.extend(modifs)
+            precedent = contrat
+        for contrat in existants:
+            if contrat.pk not in utilises:
+                if contrat.contract_status == STATUT_EN_COURS and entree.contrats:
+                    raise Refus("contrats", "contrat actif de Horilla absent du fichier : l'ajouter au fichier")
+                self.signalements.append((agent.badge_id, "contrats", "contrat de Horilla absent du fichier : "
+                                                                      "conservé"))
+        return changes
+
+    def desactiver(self, agent):
+        agent.is_active = False
+        agent.save()
+        utilisateur = agent.employee_user_id
+        if utilisateur is not None and utilisateur.is_active:
+            utilisateur.is_active = False
+            utilisateur.save()
+        self.bilan["Agents désactivés"] += 1
+
+    # --- contrôle ---------------------------------------------------------------
+
+    def relire(self, plan):
+        """Relit la base : chaque agent du fichier doit porter les valeurs du fichier."""
+        for badge, entree in plan.items():
+            agent = tout(Employee).select_related("employee_work_info__job_position_id").get(badge_id=badge)
+            a = entree.agent
+            info = agent.employee_work_info
+            lus = {
+                "prenom": agent.employee_first_name, "courriel": agent.email, "date_naissance": agent.dob,
+                "poste": info.job_position_id.job_position, "date_entree": info.date_joining,
+                "responsable": info.reporting_manager_id.badge_id if info.reporting_manager_id_id else None,
+            }
+            for champ, valeur in lus.items():
+                if valeur != a[champ]:
+                    raise CommandError(f"Relecture : {badge} {champ} n'a pas la valeur attendue. Import annulé.")
+            dossier = DossierSocle.objects.filter(employe_id=agent.pk).first()
+            if dossier is None or dossier.numero_ipres != entree.dossier["ipres"]:
+                raise CommandError(f"Relecture : {badge} dossier n'a pas la valeur attendue. Import annulé.")
+            from payroll.models.models import Contract
+
+            debuts = set(tout(Contract).filter(employee_id=agent).values_list("contract_start_date", flat=True))
+            if not {c["debut"] for c in entree.contrats} <= debuts:
+                raise CommandError(f"Relecture : {badge} contrats n'ont pas la valeur attendue. Import annulé.")
+
+    # --- sortie -----------------------------------------------------------------
+
+    def rapport(self, options):
+        ecrire = self.stdout.write
+        if options["simuler"]:
+            ecrire("Essai à blanc : rien n'a été écrit.")
+        elif self.anomalies:
+            ecrire("Import annulé à cause des anomalies : rien n'a été écrit.")
+        else:
+            ecrire("Import réel : écrit dans la base.")
+        ecrire(f"Lignes de la feuille « Agents » : {self.lignes_agents}")
+        for cle in ("Agents créés", "Agents réécrits", "Agents inchangés", "Agents désactivés",
+                    "Dossiers JED écrits", "Contrats créés", "Contrats réécrits", "Contrats vides réutilisés",
+                    "Contrats en attente de décision des RH", "Droits à congé attribués", "Droits à congé retirés",
+                    "Droits à congé gardés (demande existante)"):
+            ecrire(f"{cle} : {self.bilan[cle]}")
+        ecrire(f"Signalements (sans blocage) : {len(self.signalements)}")
+        for badge, champ, motif in self.signalements:
+            ecrire(f"  {badge} {champ} : {motif}")
+        ecrire(f"Anomalies : {len(self.anomalies)}")
+        for badge, champ, motif in self.anomalies:
+            ecrire(f"  {badge} {champ} : {motif}")
