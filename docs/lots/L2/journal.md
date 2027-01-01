@@ -305,3 +305,15 @@ Fait : le chef de projet annonce que les RH préparent un nouveau fichier comple
 Vérifié : état de la base en service (totaux) : 184 agents liés à un compte, 1 220 droits à congé, aucune demande de congé, aucun bulletin, 5 pointages.
 Reste : validation de la procédure et réponses aux six questions ; puis tests des scénarios, puis code.
 Pour : le chef de projet, puis les RH.
+
+### 2027-01-01 — Claude (session principale) — import complet du personnel : outillage
+Fait : branche `lot-L2/import-personnel`.
+- cas de référence fictifs (`tests/cas_reference/personnel/`, scénarios S1, S3, S7, S12, S13, S14, S16) ;
+- contrôles du fichier (`jed_reprise/personnel.py`) ;
+- recalcul des droits à congé (`jed_conges/attribution.py`) ;
+- commande d'import `jed_import_personnel` (essai à blanc, tout ou rien) et modèle du classeur `jed_import_personnel_modele` ;
+- outil de répétition `scripts/exploitation/jed_repetition.py` et sa section dans `docs/procedures/import-du-personnel.md`.
+Vérifié : tests de jed_reprise, jed_socle, jed_conges et des outils d'exploitation (résultats dans la demande de fusion). Répétition sur une copie de la sauvegarde de 10 h 38 : migration 0002 appliquée à la copie, modèle pré-rempli (184 agents, 182 contrats depuis le registre), essai à blanc : 222 anomalies, 195 signalements, tous des manques connus. Copie supprimée ensuite.
+Reste : relecture ; scénarios S2, S4 à S6, S8 à S11, S15 à écrire en cas ; le fichier des RH.
+Questions : identifiant de connexion et Microsoft 365, âge minimum (chef de projet) ; statut Prestation et Vacation, définition de l'enfant à charge (RH).
+Pour : jed-relecteur, puis le chef de projet.

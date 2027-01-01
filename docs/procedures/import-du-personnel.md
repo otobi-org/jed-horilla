@@ -88,6 +88,28 @@ Les limites légales du CDD ne bloquent pas l'import : ce sont les alertes de `j
 6. **Production** : sauvegarde, import réel, congés, contrôles, rapport. Fenêtre annoncée aux utilisateurs.
 7. **Retour arrière** si un contrôle échoue : restauration de la sauvegarde de l'étape 6.
 
+## La base de répétition
+
+Outil : `scripts/exploitation/jed_repetition.py`, avec la configuration des sauvegardes (`/home/ongadmin/.config/jed-sauvegarde/config`). La base s'appelle `horilla_repetition` (réglable par `BASE_REPETITION`) ; ni `horilla-web` ni `horilla-scheduler` ne la servent.
+
+```bash
+C=/home/ongadmin/.config/jed-sauvegarde/config
+python3 scripts/exploitation/jed_repetition.py --config $C preparer     # copie de la dernière sauvegarde, comptée table par table
+python3 scripts/exploitation/jed_repetition.py --config $C lancer --repertoire <code> -- migrate
+python3 scripts/exploitation/jed_repetition.py --config $C lancer --repertoire <code> -- jed_import_personnel ../donnees-jed/<classeur>.xlsx --simuler
+python3 scripts/exploitation/jed_repetition.py --config $C lancer --repertoire <code> -- jed_import_personnel ../donnees-jed/<classeur>.xlsx
+python3 scripts/exploitation/jed_repetition.py --config $C supprimer    # à la fin : la copie contient des données réelles
+```
+
+- `--repertoire` donne le code à essayer (une branche de tâche, par exemple) ; par défaut, celui qui est en service.
+- Tout ce qui suit `--` est passé à `manage.py`, avec `--settings=jed_config.settings` ajouté s'il manque.
+- Gardes : le nom doit contenir « repetition », ne pas être la base en service ni la base d'essai des sauvegardes. La sauvegarde est vérifiée (sommes de contrôle) avant la restauration, et la base est supprimée si la restauration échoue.
+- Sur la copie, la configuration du courrier est retirée et le cache Redis n'est pas utilisé : rien ne part vers les agents, rien ne se mêle au cache de la production.
+- Si la sauvegarde précède une migration mise en service depuis, `lancer -- migrate` l'applique d'abord à la copie.
+- La copie reste sur ce serveur, avec les mêmes protections que la production. On la supprime après chaque répétition.
+
+Premier essai, le 1er janvier 2027, avec le classeur pré-rempli depuis Horilla et le registre (copie de la sauvegarde de 10 h 38, 502 tables, aucun écart) : 184 lignes, 222 anomalies bloquantes, 195 signalements. Ce sont les manques connus : 85 dates de naissance, 80 dates d'entrée, 48 débuts de contrat CDI, CDD ou stage, 5 postes, 2 types de contrat, 1 type d'emploi, 1 département ; 134 contrats Prestation ou Vacation en attente et 61 agents sans responsable, signalés. Le fichier des RH doit les combler.
+
 ## Contrôles après import
 
 - nombre d'agents actifs, créés, désactivés ; égal au fichier ;
