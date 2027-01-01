@@ -38,3 +38,5 @@ Chaque étape se termine par des tests verts et un commit.
 
 - Paie : salaires à 0, aucune donnée de paie (lot L4).
 - Règles en attente : enfants à charge, Prestation et Vacation, âge minimum, identifiant de connexion.
+- Lignes Prestation et Vacation : le début n'y est pas obligatoire (le registre ne le donne pas) ; les dates saisies sont contrôlées. Un agent sans contrat dans Horilla reçoit dans le modèle une ligne de contrat vide, à compléter (anomalie tant qu'elle l'est) ; avec `--registre`, le type et la fin du registre la pré-remplissent.
+- La désignation « direction » n'existe pas dans Horilla : un agent sans responsable est signalé, pas bloqué (la procédure disait « obligatoire, sauf direction »).

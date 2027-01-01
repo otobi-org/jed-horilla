@@ -295,7 +295,8 @@ def normaliser_contrat(ligne, refs, aujourd_hui, anomalie):
 
     erreurs = []
     dates = {}
-    for colonne, cle, exigee in (("Début", "debut", True), ("Fin", "fin", False),
+    # Début exigé pour un contrat importé ; une ligne en attente (non importée) peut ne pas l'avoir encore.
+    for colonne, cle, exigee in (("Début", "debut", c["en_attente"] is None), ("Fin", "fin", False),
                                  ("Fin de la période d'essai", "fin_essai", False),
                                  ("Déposé à l'inspection le", "depose_le", False)):
         valeur = texte(ligne.get(colonne))

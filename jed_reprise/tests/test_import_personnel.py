@@ -223,3 +223,85 @@ class ImportPersonnelTests(TestCase):
                                                           contract_end_date__isnull=True)
                          .exclude(contract_name__startswith="CDI").exists())
         self.assertEqual(contrats("T-S07"), [])
+
+
+class ModeleDuClasseurTests(ImportPersonnelTests):
+    """jed_import_personnel_modele : classeur pré-rempli depuis Horilla, hors dépôt."""
+
+    def modele(self, *options):
+        sortie = self.dossier / "modele.xlsx"
+        texte = StringIO()
+        call_command("jed_import_personnel_modele", "--sortie", str(sortie), *options, stdout=texte)
+        return sortie, texte.getvalue()
+
+    def test_aller_retour_sans_changement(self):
+        self.importer()
+        # Une ligne Vacation n'est pas importée : Horilla n'en garde rien ; le registre la redonne.
+        registre = self.dossier / "registre.md"
+        registre.write_text("## 7. Compléments JED\n\n```csv\nBadge ID,Type de contrat,Fin de contrat\n"
+                            "T-S07,Vacation,\n```\n", encoding="utf-8")
+        sortie, texte = self.modele("--registre", str(registre))
+        self.sans_valeur(texte)
+        rapport = StringIO()
+        call_command("jed_import_personnel", str(sortie), stdout=rapport, stderr=StringIO())
+        rapport = rapport.getvalue()
+        self.assertIn("Anomalies : 0", rapport)
+        self.assertIn("Agents inchangés : 5", rapport)
+        self.assertIn("Contrats créés : 0", rapport)
+        self.assertIn("Contrats réécrits : 0", rapport)
+
+    def test_agent_sans_contrat_ligne_a_completer(self):
+        self.importer()
+        sortie, _t = self.modele()
+        with self.assertRaises(CommandError) as erreur:
+            call_command("jed_import_personnel", str(sortie), stdout=StringIO(), stderr=StringIO())
+        self.assertIn("T-S07 contrats", str(erreur.exception))
+
+    def test_trois_feuilles_et_listes(self):
+        import openpyxl
+
+        self.importer()
+        sortie, _t = self.modele()
+        classeur = openpyxl.load_workbook(sortie)
+        for feuille, entetes in (("Agents", None), ("Dossier JED", None), ("Contrats", None)):
+            self.assertIn(feuille, classeur.sheetnames)
+        from jed_reprise.personnel import FEUILLES
+
+        for feuille, entetes in FEUILLES.items():
+            self.assertEqual([c.value for c in classeur[feuille][1]], entetes)
+        self.assertIn("Listes", classeur.sheetnames)
+        self.assertIn("Mode d'emploi", classeur.sheetnames)
+        badges = [classeur["Agents"].cell(r, 1).value for r in range(2, classeur["Agents"].max_row + 1)]
+        self.assertEqual(sorted(badges), ["T-S01", "T-S03", "T-S07", "T-S12", "T-S13"])  # agents actifs
+        contrats_t_s03 = [r for r in classeur["Contrats"].iter_rows(min_row=2, values_only=True) if r[0] == "T-S03"]
+        self.assertEqual(len(contrats_t_s03), 2)
+
+    def test_refuse_le_depot_et_ecrit_en_600(self):
+        from django.conf import settings
+
+        with self.assertRaises(CommandError):
+            call_command("jed_import_personnel_modele", "--sortie", str(Path(settings.BASE_DIR) / "x.xlsx"),
+                         stdout=StringIO())
+        sortie, _t = self.modele()
+        self.assertEqual(sortie.stat().st_mode & 0o777, 0o600)
+
+    def test_contrat_vide_non_pre_rempli_et_registre(self):
+        # Avant tout import : T-S12 n'a qu'un contrat vide, qui n'est pas pré-rempli ; le registre
+        # donne le type et la fin, jamais le début.
+        registre = self.dossier / "registre.md"
+        registre.write_text(
+            "## 7. Compléments JED\n\n```csv\nBadge ID,Type de contrat,Fin de contrat\n"
+            "T-S12,CDD,2031-12-31\nT-S13,Vacation,\n```\n", encoding="utf-8")
+        sortie, texte = self.modele("--registre", str(registre))
+        import openpyxl
+
+        lignes = {r[0]: r for r in openpyxl.load_workbook(sortie)["Contrats"].iter_rows(min_row=2, values_only=True)}
+        self.assertEqual(lignes["T-S12"][1:4], ("CDD", None, "2031-12-31"))
+        self.assertEqual(lignes["T-S13"][1], "Vacation")
+        self.assertIn("Contrats pré-remplis depuis le registre : 2", texte)
+
+    # Les tests hérités de ImportPersonnelTests ne sont pas rejoués ici.
+    test_resultats_attendus = test_second_import_ne_change_rien = test_essai_a_blanc_n_ecrit_rien = None
+    test_s16_fichier_fautif_rien_n_est_ecrit = test_case_vide_efface = None
+    test_veuvage_saisi_a_l_ecran_non_ecrase = test_contrat_de_horilla_absent_du_fichier_signale_et_garde = None
+    test_aucun_contrat_vide_cree_par_horilla = None
