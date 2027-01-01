@@ -299,3 +299,46 @@ Fait : avec l'accord du chef de projet, troisième relecture sans point bloquant
 Vérifié : services actifs, page de connexion 200, aucune erreur au journal ; essai à blanc sur la base en service avec le classeur du 31 décembre puis avec celui du 1er janvier : 184 lignes, 0 écart, 0 anomalie, aucun dossier créé, 105 contrats.
 Reste : import réel quand le classeur rempli revient ; question sur la casse du matricule du registre ; migration en attente du cœur (`horilla_documents`), antérieure, à trancher par le chef de projet.
 Pour : le chef de projet, les RH.
+
+### 2027-01-01 — Claude (session principale) — import complet du personnel : procédure et scénarios
+Fait : le chef de projet annonce que les RH préparent un nouveau fichier complet (les données actuelles ne sont pas fiables) et demande d'établir processus, principes et scénarios pour que ce prochain import passe. Décisions : garder référentiels et fiches, réécrire les agents par matricule, désactiver les absents ; agents fictifs de référence ; répétition sur une base séparée du serveur ; processus d'import d'abord, puis paie. Rédigés : `docs/procedures/import-du-personnel.md` (principes, format du classeur en trois feuilles, contrôles, déroulement, contrôles après import, six questions) et `docs/lots/L2/scenarios-parcours-agent.md` (16 scénarios fictifs). Le plan de reprise des contrats est marqué remplacé.
+Vérifié : état de la base en service (totaux) : 184 agents liés à un compte, 1 220 droits à congé, aucune demande de congé, aucun bulletin, 5 pointages.
+Reste : validation de la procédure et réponses aux six questions ; puis tests des scénarios, puis code.
+Pour : le chef de projet, puis les RH.
+
+### 2027-01-01 — Claude (session principale) — import complet du personnel : outillage
+Fait : branche `lot-L2/import-personnel`.
+- cas de référence fictifs (`tests/cas_reference/personnel/`, scénarios S1, S3, S7, S12, S13, S14, S16) ;
+- contrôles du fichier (`jed_reprise/personnel.py`) ;
+- recalcul des droits à congé (`jed_conges/attribution.py`) ;
+- commande d'import `jed_import_personnel` (essai à blanc, tout ou rien) et modèle du classeur `jed_import_personnel_modele` ;
+- outil de répétition `scripts/exploitation/jed_repetition.py` et sa section dans `docs/procedures/import-du-personnel.md`.
+Vérifié : tests de jed_reprise, jed_socle, jed_conges et des outils d'exploitation (résultats dans la demande de fusion). Répétition sur une copie de la sauvegarde de 10 h 38 : migration 0002 appliquée à la copie, modèle pré-rempli (184 agents, 182 contrats depuis le registre), essai à blanc : 222 anomalies, 195 signalements, tous des manques connus. Copie supprimée ensuite.
+Reste : relecture ; scénarios S2, S4 à S6, S8 à S11, S15 à écrire en cas ; le fichier des RH.
+Questions : identifiant de connexion et Microsoft 365, âge minimum (chef de projet) ; statut Prestation et Vacation, définition de l'enfant à charge (RH).
+Pour : jed-relecteur, puis le chef de projet.
+
+### 2027-01-01 — Claude (session principale) — import du personnel : corrections après relecture
+Fait : 1 point bloquant et 8 points à corriger de la relecture, avec les décisions du chef de projet (procédure, réponses 7 à 10).
+- matricule de forme invalide : anomalie par rang de ligne ;
+- contrat en cours absent du fichier : bloqué avant toute écriture, message clair ;
+- date de début corrigée : rapprochement dans l'ordre ;
+- contrat futur en brouillon ;
+- comptes administrateurs protégés, seuil de 10 désactivations (`--desactivations`), désactivation sans créer de compte ;
+- contrat en cours aligné sur la situation ;
+- âge minimum à la date d'entrée ;
+- compte orphelin au même courriel signalé ;
+- listes du modèle acceptées par l'import, justificatifs cochés sans date comptés ;
+- tests du tout ou rien pendant l'écriture, de l'essai à blanc sans effet, du nettoyage du courrier de la répétition.
+Vérifié : voir la demande de fusion.
+Reste : seconde relecture.
+Pour : jed-relecteur.
+
+### 2027-01-01 — Claude (session principale) — import du personnel : seconde relecture
+Fait : seconde relecture sans point bloquant ; ses 4 points à corriger sont faits :
+- rapprochement dans l'ordre seulement si l'ordre des contrats de Horilla suit celui du fichier, hors contrats terminés ;
+- brouillon de Horilla face à un brouillon du fichier refusé avec un message clair (date de début du contrat) ; messages de Horilla repris quand ils n'ont pas de champ ;
+- tests du tout ou rien à l'étape des contrats (création et désactivation annulées), du seuil exact, du renouvellement futur sur un agent existant, du brouillon qui passe en cours, du compte « staff », d'une fiche ancienne invalide ;
+- agent désactivé encore responsable : signalé (remarque R-1).
+Vérifié : voir la demande de fusion.
+Pour : le chef de projet.
