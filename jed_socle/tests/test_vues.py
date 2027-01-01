@@ -295,6 +295,64 @@ class CloisonTests(PreparationEcrans):
         self.assertFalse(DossierSocle.objects.filter(pk=dossier.pk).exists())
         self.assertEqual(dossier.history_set.latest("history_date").history_type, "-")
 
+    def trois_contrats_chaines(self):
+        from payroll.models.models import Contract
+
+        def contrat(nom, debut, fin, statut):
+            return Contract.objects.create(contract_name=nom, employee_id=self.gardien, contract_start_date=debut,
+                                           contract_end_date=fin, wage=1000, contract_status=statut)
+
+        a = contrat("A", date(2024, 1, 1), date(2024, 12, 31), "expired")
+        b = contrat("B", date(2025, 1, 1), date(2025, 12, 31), "expired")
+        c = contrat("C", date(2026, 1, 1), None, "active")
+        ContratSocle.objects.create(contrat=a, type_contrat=self.cdd)
+        ContratSocle.objects.create(contrat=b, type_contrat=self.cdd, contrat_precedent=a)
+        ContratSocle.objects.create(contrat=c, type_contrat=self.cdd, contrat_precedent=b)
+        return a, b, c
+
+    def test_suppression_en_masse_des_contrats(self):
+        from payroll.models.models import Contract
+
+        a, b, c = self.trois_contrats_chaines()
+        ids = {x.pk: ContratSocle.objects.get(contrat_id=x.pk).pk for x in (a, b)}
+        Contract.objects.entire().filter(pk__in=[a.pk, b.pk]).delete()
+        self.assertEqual(list(ContratSocle.objects.values_list("contrat_id", "contrat_precedent_id")), [(c.pk, None)])
+        for pk in ids.values():
+            self.assertEqual(ContratSocle.history.filter(id=pk).latest("history_date").history_type, "-")
+
+    def test_agent_protege_garde_son_dossier(self):
+        from django.db import transaction
+        from django.db.models import ProtectedError
+
+        dossier = DossierSocle.objects.get()
+        self.trois_contrats_chaines()
+        with self.assertRaises(ProtectedError), transaction.atomic():
+            self.gardien.delete()
+        self.assertTrue(DossierSocle.objects.filter(pk=dossier.pk).exists())
+        self.assertNotEqual(dossier.history_set.latest("history_date").history_type, "-")
+
+    def test_retour_arriere_retablit_les_complements(self):
+        from django.db import transaction
+
+        a, b, c = self.trois_contrats_chaines()
+        a_pk = a.pk  # Django remet a.pk à None après delete()
+        with self.assertRaises(RuntimeError), transaction.atomic():
+            a.delete()
+            raise RuntimeError
+        self.assertEqual(ContratSocle.objects.get(contrat_id=b.pk).contrat_precedent_id, a_pk)
+        self.assertTrue(ContratSocle.objects.filter(contrat_id=a_pk).exists())
+
+    def test_modification_qui_garde_son_precedent(self):
+        a, b, c = self.trois_contrats_chaines()
+        self.connecter(self.rh)
+        reponse = self.client.post(reverse("jed-socle-contrat", kwargs={"pk": c.pk}),
+                                   {"type_contrat": self.cdd.pk, "contrat_precedent": b.pk,
+                                    "fin_essai": "2026-02-28"})
+        self.assertNotEqual(reponse.status_code, 500)
+        self.assertNotContains(reponse, "already the previous contract", status_code=reponse.status_code)
+        complement = ContratSocle.objects.get(contrat_id=c.pk)
+        self.assertEqual((complement.contrat_precedent_id, complement.fin_essai), (b.pk, date(2026, 2, 28)))
+
     def test_identifiant_inconnu_refuse(self):
         from django.core.exceptions import ValidationError
 

@@ -262,3 +262,9 @@ Fait : la cinquième relecture confirme la cloison (aucun chemin de lecture rest
 Vérifié : 103 tests de `jed_socle` verts ; contraintes différées présentes dans la base de test ; suites `jed_*`, `employee`, `payroll`, `horilla_views`, `offboarding` : 1 975 tests verts (1 échec attendu, marqué par Horilla).
 Reste : sixième relecture, accord du chef de projet pour la mise en service.
 Pour : jed-relecteur, puis le chef de projet.
+
+### 2027-01-01 — Claude (session principale) — jed_socle : sixième relecture
+Fait : sixième relecture sans point bloquant ; elle a vérifié par des tests jetables la suppression en masse, l'agent protégé, le retour arrière, le formulaire en modification, les contraintes différées et le retour arrière de la migration. Corrigé : le plan annonçait à tort que la migration ne posait ses contraintes que sur PostgreSQL ; il dit maintenant qu'elle exige PostgreSQL, et rappelle l'effet des contraintes différées sur un futur import en masse. Quatre tests ajoutés dans la branche (suppression en masse de contrats chaînés, agent protégé, retour arrière, modification qui garde son précédent). Remarques gardées comme limites : la remise à vide du précédent n'a pas de ligne d'historique ; signal non branché sur d'éventuels modèles proxy (aucun aujourd'hui) ; deux enregistrements simultanés du même précédent donneraient une erreur 500.
+Vérifié : 107 tests de `jed_socle` verts.
+Reste : accord du chef de projet pour la fusion et la mise en service (sauvegarde, migrate, paramétrage, compilemessages, collectstatic, redémarrage).
+Pour : le chef de projet.
