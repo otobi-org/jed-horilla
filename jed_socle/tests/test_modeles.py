@@ -72,7 +72,7 @@ class Preparation(TestCase):
 class IdentifiantsTests(Preparation):
     def test_ipres_unique_sans_espaces_ni_casse(self):
         DossierSocle.objects.create(employe=self.alpha, numero_ipres="ab 123")
-        self.assertEqual(self.alpha.dossier_socle.numero_ipres, "AB123")
+        self.assertEqual(DossierSocle.objects.get(employe=self.alpha).numero_ipres, "AB123")
         with self.assertRaises(ValidationError) as erreur:
             DossierSocle.objects.create(employe=self.bravo, numero_ipres="AB123 ")
         self.assertIn("numero_ipres", erreur.exception.message_dict)

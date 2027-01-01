@@ -243,3 +243,9 @@ Vérifié : 102 tests de `jed_socle` verts ; suites `jed_*`, `employee`, `payrol
 Reste : troisième relecture ; accord du chef de projet (fusion, protection, mise en service).
 Questions : fiche, questions 12 (RH ou juriste) et 13 (chef de projet) ajoutées.
 Pour : jed-relecteur, puis le chef de projet.
+
+### 2027-01-01 — Claude (session principale) — jed_socle : troisième relecture, cloison structurelle
+Fait : la troisième relecture a trouvé un contournement du filtrage des paramètres (sous-requête interne des démissions qui reprend l'en-tête `HX-Current-URL`, `offboarding/views.py`), plus deux chemins non exploitables (chaînes décodées par Horilla, étiquettes d'audit des historiques). Changement d'approche : plus aucune relation de Horilla vers `jed_socle` (`related_name="+"` sur les liens vers l'agent, le contrat et le contrat précédent ; historiques sans `HorillaAuditInfo`). Filtrage des paramètres et ajout à `_EXPORT_SENSITIVE_PARTS` retirés ; reste l'intergiciel qui refuse l'export direct d'un modèle `jed_socle` hors RH. Migration régénérée (toujours une seule, jamais appliquée en service). Plan, point 9, réécrit.
+Vérifié : 99 tests de `jed_socle` verts, dont un test qui parcourt tous les modèles installés et échoue si l'un d'eux a une relation interrogeable vers `jed_socle` ; suites `jed_*`, `employee`, `payroll`, `horilla_views`, `offboarding` : 1 971 tests verts (1 échec attendu, marqué par Horilla).
+Reste : quatrième relecture ; accord du chef de projet pour la mise en service.
+Pour : jed-relecteur, puis le chef de projet.

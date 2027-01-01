@@ -2,13 +2,21 @@
 Modèles de jed_socle : listes modifiables, tables datées, dossier de l'agent et
 complément de son contrat. Les tables de Horilla ne sont pas modifiées : tout
 se rattache par des relations un-à-un.
+
+Cloison : aucune table de Horilla n'a de relation vers jed_socle. Les liens vont
+seulement de jed_socle vers Horilla, sans relation inverse (related_name="+"),
+et les historiques n'ont pas d'étiquettes d'audit (pas de HorillaAuditInfo, dont
+la relation history_tags créerait un chemin depuis AuditTag). Ainsi, aucun
+écran générique de Horilla qui accepte un chemin de champ choisi par le client
+(export, regroupement, tri, filtres, API) ne peut atteindre le dossier JED en
+partant d'un modèle de Horilla. Un test le vérifie sur tous les modèles.
 """
 
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
-from horilla_audit.models import HorillaAuditInfo, HorillaAuditLog
+from horilla_audit.models import HorillaAuditLog
 from jed_socle import regles
 
 # --- listes modifiables -------------------------------------------------------
@@ -148,7 +156,7 @@ class BaremeParts(TableDatee):
     trimf_marie_conjoint_sans_revenu = models.DecimalField(_("TRIMF: married, spouse without income"), **_parts())
     trimf_autres = models.DecimalField(_("TRIMF: all other cases"), **_parts())
 
-    history = HorillaAuditLog(related_name="history_set", bases=[HorillaAuditInfo])
+    history = HorillaAuditLog(related_name="history_set")
 
     class Meta(TableDatee.Meta):
         verbose_name = _("Tax shares scale")
@@ -166,7 +174,7 @@ class LimitesContrat(TableDatee):
     alerte_essai_jours = models.PositiveSmallIntegerField(_("Alert before end of probation (days)"), null=True, blank=True,
                                                           help_text=_("Empty: no probation alert."))
 
-    history = HorillaAuditLog(related_name="history_set", bases=[HorillaAuditInfo])
+    history = HorillaAuditLog(related_name="history_set")
 
     class Meta(TableDatee.Meta):
         verbose_name = _("Contract limits")
@@ -195,7 +203,7 @@ class DossierSocle(models.Model):
         (regles.VEUF, _("Widowed")),
     ]
 
-    employe = models.OneToOneField("employee.Employee", models.CASCADE, related_name="dossier_socle",
+    employe = models.OneToOneField("employee.Employee", models.CASCADE, related_name="+",
                                    verbose_name=_("Employee"))
     type_piece = models.ForeignKey(TypePiece, models.PROTECT, null=True, blank=True,
                                    verbose_name=_("Identity document type"))
@@ -216,7 +224,7 @@ class DossierSocle(models.Model):
     echelon = models.ForeignKey(Echelon, models.PROTECT, null=True, blank=True,
                                 verbose_name=_("Step (échelon)"))
 
-    history = HorillaAuditLog(related_name="history_set", bases=[HorillaAuditInfo])
+    history = HorillaAuditLog(related_name="history_set")
 
     class Meta:
         verbose_name = _("JED record")
@@ -250,16 +258,16 @@ class DossierSocle(models.Model):
 
 
 class ContratSocle(models.Model):
-    contrat = models.OneToOneField("payroll.Contract", models.CASCADE, related_name="contrat_socle",
+    contrat = models.OneToOneField("payroll.Contract", models.CASCADE, related_name="+",
                                    verbose_name=_("Contract"))
     type_contrat = models.ForeignKey(TypeContrat, models.PROTECT, verbose_name=_("Contract type"))
     fin_essai = models.DateField(_("End of probation"), null=True, blank=True)
     contrat_precedent = models.OneToOneField("payroll.Contract", models.SET_NULL, null=True, blank=True,
-                                             related_name="renouvele_par",
+                                             related_name="+",
                                              verbose_name=_("Previous contract"))
     depose_inspection_le = models.DateField(_("Filed with the labour inspectorate on"), null=True, blank=True)
 
-    history = HorillaAuditLog(related_name="history_set", bases=[HorillaAuditInfo])
+    history = HorillaAuditLog(related_name="history_set")
 
     class Meta:
         verbose_name = _("JED contract details")
@@ -277,7 +285,7 @@ class ContratSocle(models.Model):
                 raise ValidationError({"contrat_precedent": _("The chain of previous contracts loops.")})
             vus.add(courant.pk)
             precedents.append(courant)
-            suite = getattr(courant, "contrat_socle", None)
+            suite = ContratSocle.objects.filter(contrat=courant).first()
             courant = suite.contrat_precedent if suite else None
         return precedents
 

@@ -13,8 +13,6 @@ class JedSocleConfig(AppConfig):
         from horilla.urls import urlpatterns
         from jed_socle import extensions  # noqa: F401
         from jed_socle.groupes import creer_groupes
-        from jed_socle.protection import proteger_export
 
         urlpatterns.append(path("dossier-jed/", include("jed_socle.urls")))
         post_migrate.connect(creer_groupes, sender=self)
-        proteger_export()

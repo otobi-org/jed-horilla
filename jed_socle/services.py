@@ -76,8 +76,8 @@ def alertes_du_jour(jour=None):
         )
         for c in complements
     ]
-    sans_type = (Contract.objects.entire().filter(employee_id__is_active=True, contract_status="active",
-                                                  contrat_socle__isnull=True).count())
+    sans_type = (Contract.objects.entire().filter(employee_id__is_active=True, contract_status="active")
+                 .exclude(pk__in=ContratSocle.objects.values("contrat_id")).count())
     alertes = regles.alertes_contrats(lus, limites.vers_regle(), jour)
     alertes.sort(key=lambda a: (a.echeance or date.max, a.agent, a.genre))
     return AlertesDuJour(limites, alertes, sans_type)

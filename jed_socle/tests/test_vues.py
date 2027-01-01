@@ -212,93 +212,85 @@ class EcransTests(PreparationEcrans):
         self.assertFalse(ContratSocle.objects.exists())
 
 
-class ExportTests(PreparationEcrans):
-    """B1 de la relecture : l'export générique de Horilla ne livre pas le dossier JED hors RH."""
 
-    def exporter(self, modele, colonnes, ids):
-        import json
-
-        return self.client.post(
-            reverse("export-list", kwargs={"short_id": "x"}) + f"?model={modele}",
-            {"ids": json.dumps(ids), "columns": json.dumps(colonnes), "format": "csv"},
-        )
+class CloisonTests(PreparationEcrans):
+    """
+    Aucun modèle hors de jed_socle n'a de relation interrogeable vers jed_socle :
+    aucun chemin de champ choisi par le client (export, regroupement, tri,
+    filtres, API, sous-requêtes internes) ne peut atteindre le dossier JED.
+    """
 
     def setUp(self):
         super().setUp()
         from base.models import DefaultExportPermission
 
-        # Export par défaut ouvert, comme sur la base en service.
         DefaultExportPermission.objects.update_or_create(company_id=None, defaults={"is_enabled": True})
-        DossierSocle.objects.create(employe=self.gardien, numero_ipres="IPRESSECRET1")
+        dossier = DossierSocle.objects.create(employe=self.gardien, numero_ipres="IPRESSECRET1",
+                                              situation=regles.VEUF)
+        dossier.numero_ipres = "IPRESSECRET2"
+        dossier.save()  # une seconde ligne d'historique
+
+    def test_aucune_relation_de_horilla_vers_jed_socle(self):
+        from django.apps import apps
+
+        chemins = []
+        for modele in apps.get_models(include_auto_created=True):
+            if modele._meta.app_label == "jed_socle":
+                continue
+            for champ in modele._meta.get_fields():
+                cible = getattr(champ, "related_model", None)
+                if cible is not None and not isinstance(cible, str) and cible._meta.app_label == "jed_socle":
+                    chemins.append(f"{modele._meta.label}.{champ.name}")
+        self.assertEqual(chemins, [])
 
     def contenu(self, reponse):
-        return b"".join(reponse.streaming_content) if reponse.streaming else reponse.content
+        return b"".join(reponse.streaming_content) if getattr(reponse, "streaming", False) else reponse.content
 
-    def test_par_employee_hors_rh_colonne_videe(self):
-        self.connecter(self.chef)
-        reponse = self.exporter("employee.Employee", [["IPRES", "dossier_socle__numero_ipres"]],
-                                [self.gardien.pk, self.chef.pk])
-        self.assertNotIn(b"IPRESSECRET1", self.contenu(reponse))
+    def test_regroupement_et_tri_ne_livrent_rien(self):
+        from django.test import Client
 
-    def test_modele_jed_socle_hors_rh_refuse(self):
-        self.connecter(self.chef)
-        dossier = DossierSocle.objects.get()
-        for modele in ("jed_socle.DossierSocle", "jed_socle.historicaldossiersocle", "JED_SOCLE.dossiersocle"):
-            with self.subTest(modele=modele):
-                ids = [dossier.pk] if "historical" not in modele else list(
-                    dossier.history_set.values_list("history_id", flat=True))
-                reponse = self.exporter(modele, [["IPRES", "numero_ipres"]], ids)
-                self.assertEqual(reponse.status_code, 403)
-                self.assertNotIn(b"IPRESSECRET1", self.contenu(reponse))
-
-    def test_rh_exporte_le_dossier(self):
-        self.connecter(self.rh)
-        reponse = self.exporter("employee.Employee", [["IPRES", "dossier_socle__numero_ipres"]],
-                                [self.gardien.pk])
-        self.assertIn(b"IPRESSECRET1", self.contenu(reponse))
-
-    def test_relations_declarees_sensibles(self):
-        from horilla_views.views import _EXPORT_SENSITIVE_PARTS
-
-        for relation in ("dossier_socle", "contrat_socle", "renouvele_par"):
-            self.assertEqual(_EXPORT_SENSITIVE_PARTS[relation], "jed_socle.view_dossiersocle")
-
-
-class ChampsChoisisParLeClientTests(PreparationEcrans):
-    """B2 de la seconde relecture : regroupement, tri et filtres sur un champ choisi par le client."""
-
-    def setUp(self):
-        super().setUp()
-        DossierSocle.objects.create(employe=self.gardien, numero_ipres="IPRESSECRET2")
-
-    def test_regroupement_par_le_responsable_refuse(self):
-        self.connecter(self.chef)
+        client = Client(raise_request_exception=False)
+        client.force_login(self.chef.employee_user_id)
         for parametres in ({"field": "dossier_socle__numero_ipres"},
                            {"nested_fields": "dossier_socle__numero_ipres"},
-                           {"groupby_field": "dossier_socle__situation"},
                            {"orderby": "dossier_socle__numero_ipres"},
-                           {"orderby": "-dossier_socle__numero_ipres"},
                            {"field": "contract_set__contrat_socle__fin_essai"}):
             with self.subTest(parametres=parametres):
-                reponse = self.client.get(reverse("employees-list"), parametres, HTTP_HX_REQUEST="true")
+                reponse = client.get(reverse("employees-list"), parametres, HTTP_HX_REQUEST="true")
+                self.assertNotIn(b"IPRESSECRET", self.contenu(reponse))
+
+    def exporter(self, client, modele, colonnes, ids):
+        import json
+
+        return client.post(reverse("export-list", kwargs={"short_id": "x"}) + f"?model={modele}",
+                           {"ids": json.dumps(ids), "columns": json.dumps(colonnes), "format": "csv"})
+
+    def test_export_par_employee_ne_livre_rien_meme_aux_rh(self):
+        from django.test import Client
+
+        for qui in (self.chef, self.rh):
+            client = Client(raise_request_exception=False)
+            client.force_login(qui.employee_user_id)
+            reponse = self.exporter(client, "employee.Employee", [["IPRES", "dossier_socle__numero_ipres"]],
+                                    [self.gardien.pk, self.chef.pk])
+            self.assertNotIn(b"IPRESSECRET", self.contenu(reponse))
+
+    def test_export_direct_d_un_modele_jed_socle_refuse_hors_rh(self):
+        from django.test import Client
+
+        client = Client(raise_request_exception=False)
+        client.force_login(self.chef.employee_user_id)
+        dossier = DossierSocle.objects.get()
+        historiques = list(dossier.history_set.values_list("history_id", flat=True))
+        for modele, ids in (("jed_socle.DossierSocle", [dossier.pk]),
+                            ("jed_socle.historicaldossiersocle", historiques),
+                            ("JED_SOCLE.dossiersocle", [dossier.pk])):
+            with self.subTest(modele=modele):
+                reponse = self.exporter(client, modele, [["IPRES", "numero_ipres"]], ids)
                 self.assertEqual(reponse.status_code, 403)
-                self.assertNotContains(reponse, "IPRESSECRET2", status_code=403)
+                self.assertNotIn(b"IPRESSECRET", self.contenu(reponse))
 
-    def test_meme_requete_en_post_refusee(self):
-        self.connecter(self.chef)
-        reponse = self.client.post(reverse("employees-list"), {"field": "dossier_socle__numero_ipres"},
-                                   HTTP_HX_REQUEST="true")
-        self.assertEqual(reponse.status_code, 403)
-
-    def test_liste_normale_du_responsable_non_touchee(self):
-        self.connecter(self.chef)
-        reponse = self.client.get(reverse("employees-list"), {"field": "employee_work_info__department_id"},
-                                  HTTP_HX_REQUEST="true")
-        self.assertNotEqual(reponse.status_code, 403)
-
-    def test_rh_peut_regrouper(self):
-        self.connecter(self.rh)
-        reponse = self.client.get(reverse("employees-list"), {"field": "dossier_socle__numero_ipres"},
-                                  HTTP_HX_REQUEST="true")
-        self.assertNotEqual(reponse.status_code, 403)
-
+    def test_historique_sans_etiquettes_d_audit(self):
+        noms = [f.name for f in DossierSocle.history.model._meta.get_fields()]
+        self.assertNotIn("history_tags", noms)
+        self.assertEqual(DossierSocle.objects.get().history_set.count(), 2)
