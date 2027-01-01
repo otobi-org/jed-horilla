@@ -1,6 +1,6 @@
 # Plan : reprise des vrais contrats
 
-Lot L2 (DP-04, DP-05 ; alertes de `jed_socle`). Suite de `plan-jed-socle.md` et `plan-reprise-socle.md`. Plan proposé le 1er janvier 2027, **à valider par le chef de projet**.
+Lot L2 (DP-04, DP-05 ; alertes de `jed_socle`). Suite de `plan-jed-socle.md` et `plan-reprise-socle.md`. Plan proposé le 1er janvier 2027. **Remplacé le même jour** par la procédure d'import complet ([import-du-personnel.md](../../procedures/import-du-personnel.md)) : les RH préparent un nouveau fichier complet, et les contrats en deviennent la feuille « Contrats ». Ce plan reste comme trace de l'état des lieux et des décisions 1 à 4, reprises dans la procédure.
 
 ## État des lieux (base en service et registre, totaux seulement)
 

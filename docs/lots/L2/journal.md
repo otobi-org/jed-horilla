@@ -299,3 +299,9 @@ Fait : avec l'accord du chef de projet, troisième relecture sans point bloquant
 Vérifié : services actifs, page de connexion 200, aucune erreur au journal ; essai à blanc sur la base en service avec le classeur du 31 décembre puis avec celui du 1er janvier : 184 lignes, 0 écart, 0 anomalie, aucun dossier créé, 105 contrats.
 Reste : import réel quand le classeur rempli revient ; question sur la casse du matricule du registre ; migration en attente du cœur (`horilla_documents`), antérieure, à trancher par le chef de projet.
 Pour : le chef de projet, les RH.
+
+### 2027-01-01 — Claude (session principale) — import complet du personnel : procédure et scénarios
+Fait : le chef de projet annonce que les RH préparent un nouveau fichier complet (les données actuelles ne sont pas fiables) et demande d'établir processus, principes et scénarios pour que ce prochain import passe. Décisions : garder référentiels et fiches, réécrire les agents par matricule, désactiver les absents ; agents fictifs de référence ; répétition sur une base séparée du serveur ; processus d'import d'abord, puis paie. Rédigés : `docs/procedures/import-du-personnel.md` (principes, format du classeur en trois feuilles, contrôles, déroulement, contrôles après import, six questions) et `docs/lots/L2/scenarios-parcours-agent.md` (16 scénarios fictifs). Le plan de reprise des contrats est marqué remplacé.
+Vérifié : état de la base en service (totaux) : 184 agents liés à un compte, 1 220 droits à congé, aucune demande de congé, aucun bulletin, 5 pointages.
+Reste : validation de la procédure et réponses aux six questions ; puis tests des scénarios, puis code.
+Pour : le chef de projet, puis les RH.

@@ -1,0 +1,107 @@
+# Import du personnel : principes, format et déroulement
+
+Procédure du lot L2. Proposée le 1er janvier 2027, **à valider par le chef de projet, puis à relire avec les RH**. Elle remplace, pour le prochain import, la reprise du 2 décembre 2026 et les classeurs de complétude : les RH préparent un nouveau fichier complet, et ce fichier fait foi.
+
+Scénarios de vérification : [scenarios-parcours-agent.md](../lots/L2/scenarios-parcours-agent.md).
+
+## Décisions du chef de projet (1er janvier 2027)
+
+1. **On garde les référentiels et les fiches des agents** (départements, postes, types de congé et de contrat, paramètres ; fiches, comptes de connexion, historique). Le nouvel import, repéré par le matricule, **réécrit toutes les données des agents**. Un agent absent du nouveau fichier est **désactivé, pas supprimé**. Cela suppose des matricules stables.
+2. **Les scénarios utilisent des agents fictifs de référence** (`tests/cas_reference/`), jamais de vrais agents (règle 4).
+3. **L'import est répété sur une base de répétition** de ce serveur (copie de la dernière sauvegarde, non servie) avant la production.
+4. **Ordre de travail** : ce processus d'import d'abord, puis les scénarios du parcours, puis la paie (lot L4, en parallèle dès que le comptable fournit les barèmes), puis les congés recalés sur les nouvelles données.
+
+Les décisions antérieures restent valables : salaire des contrats à 0 jusqu'au lot paie ; Prestation et Vacation en attente de la réponse des RH ; la situation matrimoniale remplit la fiche et le dossier JED ; le nombre d'enfants ne remplit pas les enfants à charge ; une catégorie inconnue bloque.
+
+## Principes
+
+1. **Une seule source, un seul fichier.** Les RH remplissent un classeur unique. Rien n'est saisi à la main dans Horilla pendant la préparation, sinon l'import l'écrasera.
+2. **Le matricule est la clé.** Il ne change jamais. Un matricule inconnu de Horilla crée un nouvel agent ; un matricule connu réécrit l'agent.
+3. **Le fichier fait foi.** Pour les colonnes importées, la valeur du fichier remplace celle de Horilla, **y compris une case vide**, qui efface la valeur existante. Une colonne obligatoire vide est une anomalie. (Différent des classeurs de complétude, où une case vide ne changeait rien.)
+4. **Tout ou rien.** Une seule anomalie bloquante, et rien n'est écrit. Il n'y a pas d'import partiel.
+5. **Essai à blanc d'abord, répétition ensuite, production enfin.** Chaque étape a son rapport ; on ne passe à la suivante que si la précédente est propre.
+6. **Sauvegarde juste avant la production**, et procédure de retour arrière prête (restauration de cette sauvegarde).
+7. **Rapports anonymes.** Le rapport ne cite que des matricules, des numéros de ligne, des noms de champ et des totaux ; jamais un nom, une date, un numéro ou un montant. Les fichiers réels restent dans `../donnees-jed/`, en accès réservé.
+8. **Aucune règle inventée.** Un cas que la procédure ne prévoit pas arrête l'import et devient une question pour le chef de projet ou les RH.
+9. **Rejouable.** Le même fichier, importé deux fois, donne le même résultat ; le second import ne change rien.
+
+## Le classeur
+
+Le modèle est produit par une commande, pré-rempli avec ce que Horilla connaît (pour que les RH corrigent plutôt que ressaisissent), avec les listes de valeurs admises et un mode d'emploi. Tout est en texte (dates AAAA-MM-JJ ou JJ/MM/AAAA).
+
+### Feuille « Agents » (une ligne par agent)
+
+| Colonne | Obligatoire | Cible |
+| --- | --- | --- |
+| Matricule | oui | clé |
+| Prénom, Nom | oui | fiche |
+| Genre | oui | fiche |
+| Courriel professionnel | oui | fiche et identifiant de connexion |
+| Téléphone | oui | fiche |
+| Date de naissance | oui | fiche |
+| Adresse | non | fiche |
+| Situation matrimoniale | oui | fiche et dossier JED |
+| Nombre d'enfants | non | fiche (pas les enfants à charge) |
+| Département, Poste | oui | situation professionnelle (référentiel existant) |
+| Responsable (matricule) | oui, sauf direction | situation professionnelle |
+| Type d'emploi | oui | situation professionnelle |
+| Site | non | situation professionnelle |
+| Date d'entrée | oui | situation professionnelle ; congés |
+| Banque, Agence, Numéro de compte, Code banque | non | coordonnées bancaires |
+| Remarques des RH | non | jamais importée |
+
+### Feuille « Dossier JED » (une ligne par agent)
+
+Matricule, matricule du registre, N° IPRES, N° CSS, type et N° de pièce d'identité, nationalité, catégorie, échelon, cadre (contrôle seulement), enfants à charge, conjoint sans revenu, résident fiscal, justificatifs reçus le. Les enfants à charge et la règle des parts attendent la confirmation des RH : tant qu'elle manque, la colonne est lue et contrôlée mais pas importée.
+
+### Feuille « Contrats » (une ligne par contrat)
+
+Matricule, type de contrat, début, fin, fin de la période d'essai, déposé à l'inspection le. Une ligne par contrat, contrats antérieurs compris (renouvellements) : l'import les enchaîne, ce qui donne le rang de renouvellement et le cumul des CDD. Le dernier contrat est le contrat en cours. Salaire : 0 jusqu'au lot paie.
+
+## Ce que fait l'import
+
+| Cas | Effet |
+| --- | --- |
+| Matricule connu | fiche, situation professionnelle, banque, dossier JED réécrits d'après le fichier |
+| Matricule nouveau | agent créé, avec son compte de connexion (identifiant : le courriel) |
+| Agent de Horilla absent du fichier | désactivé ; son compte est désactivé ; rien n'est supprimé |
+| Contrats de l'agent | contrats vides créés par Horilla remplacés ; contrats du fichier créés ou réécrits ; un contrat de Horilla absent du fichier est signalé, pas supprimé (question ci-dessous) |
+| Courriel modifié | l'identifiant de connexion suit (à confirmer : comptes liés à Microsoft 365) |
+
+Pendant l'import, le signal de Horilla qui crée un contrat vide est débranché, dans le seul processus de l'import.
+
+## Contrôles
+
+Bloquants : matricule en double ; colonne absente ou renommée ; colonne obligatoire vide ; valeur hors liste (département, poste dans son département, type d'emploi, type de contrat, type de pièce, catégorie, échelon, situation) ; date illisible, dans le futur quand elle ne peut pas l'être, âge hors de 14 à 80 ans (seuil à confirmer) ; responsable inconnu, inactif, lui-même, ou cycle de responsables ; courriel en double ou déjà pris ; N° IPRES, N° CSS, matricule du registre ou numéro de compte en double ; contrat : fin avant le début, CDD sans fin, CDI avec une fin, contrats qui se chevauchent, essai hors du contrat ; agent actif sans contrat repris, sauf Prestation / Vacation en attente.
+
+Signalés sans bloquer : début du premier contrat différent de la date d'entrée ; dernier contrat échu pour un agent actif ; lignes Prestation et Vacation en attente de décision.
+
+Les limites légales du CDD ne bloquent pas l'import : ce sont les alertes de `jed_socle`, consultées après l'import.
+
+## Déroulement
+
+1. **Modèle.** Je produis le classeur pré-rempli dans `../donnees-jed/`. Le chef de projet le remet aux RH par un moyen sûr (pas de courriel).
+2. **Saisie par les RH**, avec le mode d'emploi.
+3. **Essai à blanc** sur la base en service : rapport des anomalies, rendu aux RH, qui corrigent. On recommence jusqu'à zéro anomalie bloquante.
+4. **Répétition complète** sur la base de répétition : import réel, puis attribution des congés, puis contrôles (ci-dessous). Rapport au chef de projet.
+5. **Accord du chef de projet.**
+6. **Production** : sauvegarde, import réel, congés, contrôles, rapport. Fenêtre annoncée aux utilisateurs.
+7. **Retour arrière** si un contrôle échoue : restauration de la sauvegarde de l'étape 6.
+
+## Contrôles après import
+
+- nombre d'agents actifs, créés, désactivés ; égal au fichier ;
+- chaque agent actif a un poste, un département, un responsable (sauf direction), une date d'entrée, un contrat en cours (sauf Prestation / Vacation en attente), un dossier JED ;
+- aucun contrat vide restant ; aucun contrat à salaire non nul (tant que la paie n'est pas reprise) ;
+- droits à congé cohérents avec les nouvelles dates et types d'emploi ;
+- alertes de contrats : comptées et transmises aux RH ;
+- second essai à blanc du même fichier : aucun changement.
+
+## Questions à trancher avant le code
+
+1. **Case vide qui efface** (principe 3) : d'accord ?
+2. **Contrat de Horilla absent du fichier** (ni vide, ni dans le fichier) : le signaler seulement, ou le supprimer ? Aujourd'hui il n'en existe aucun.
+3. **Congés** : un agent dont le type d'emploi ou la date d'entrée change peut avoir reçu au 1er janvier un droit qui ne lui revient plus. L'attribution ne retire jamais un droit. Comme aucune demande de congé n'existe encore, proposition : à l'import, recalculer les droits à congé des agents concernés (retirer ceux qui ne s'appliquent plus, attribuer les nouveaux).
+4. **Comptes de connexion** : l'identifiant suit-il le courriel ? Les comptes sont-ils liés à Microsoft 365 ?
+5. **Agents désactivés** : leur compte aussi (proposition : oui) ?
+6. **Âge minimum à l'entrée** (14 ans aujourd'hui, non vérifié dans le droit du travail).
