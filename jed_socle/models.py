@@ -255,6 +255,9 @@ class DossierSocle(models.Model):
     type_piece = models.ForeignKey(TypePiece, models.PROTECT, null=True, blank=True,
                                    verbose_name=_("Identity document type"))
     numero_piece = models.CharField(_("Identity document number"), max_length=50, blank=True)
+    matricule_registre = models.CharField(_("Register number"), max_length=30, null=True, blank=True,
+                                          unique=True)
+    nationalite = models.CharField(_("Nationality"), max_length=50, blank=True)
     numero_ipres = models.CharField(_("IPRES number"), max_length=30, null=True, blank=True, unique=True)
     numero_css = models.CharField(_("CSS number"), max_length=30, null=True, blank=True, unique=True)
 
@@ -291,6 +294,8 @@ class DossierSocle(models.Model):
     def clean(self):
         self.numero_ipres = forme(self.numero_ipres)
         self.numero_css = forme(self.numero_css)
+        self.matricule_registre = (self.matricule_registre or "").strip() or None
+        self.nationalite = (self.nationalite or "").strip()
         erreurs = {}
         if self.employe is None:
             erreurs[NON_FIELD_ERRORS] = _("Unknown employee.")

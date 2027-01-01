@@ -87,6 +87,13 @@ class EcransTests(PreparationEcrans):
         self.assertContains(reponse, "2.5")
         self.assertContains(reponse, "not confirmed")
 
+    def test_onglet_affiche_matricule_du_registre_et_nationalite(self):
+        DossierSocle.objects.create(employe=self.gardien, matricule_registre="R-77", nationalite="Fictive")
+        self.connecter(self.rh)
+        reponse = self.onglet(self.gardien)
+        self.assertContains(reponse, "R-77")
+        self.assertContains(reponse, "Fictive")
+
     def test_onglet_sans_dossier(self):
         self.connecter(self.rh)
         reponse = self.onglet(self.gardien)

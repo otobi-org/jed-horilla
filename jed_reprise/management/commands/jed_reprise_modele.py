@@ -18,14 +18,17 @@ from employee.models import Employee, EmployeeBankDetails
 from jed_fiches_poste.models import tout
 from jed_reprise.lecture import FichierRepriseInvalide
 from jed_reprise.complements import (
-    CHAMPS,
+    CHAMPS_HORILLA,
     CLE,
     COLONNES,
-    COLONNES_A_VENIR,
+    COLONNES_NON_IMPORTEES,
+    COLONNES_SOCLE,
     SITUATIONS,
     lire_registre_naissances,
     texte,
 )
+from jed_socle import regles
+from jed_socle.models import DossierSocle, TypePiece
 from base.models import JobPosition
 
 COLONNES_REPERE = [CLE, "Nom", "Département", "Type d'emploi"]
@@ -36,9 +39,11 @@ MODE_D_EMPLOI = [
     "Une case laissée vide ne change rien. Les valeurs déjà dans Horilla sont pré-remplies : les contrôler, compléter ce qui manque.",
     "Une valeur différente de celle de Horilla n'est pas écrasée : elle est signalée et soumise au chef de projet.",
     "Dates : AAAA-MM-JJ (ou JJ/MM/AAAA). Responsable : son matricule. Poste : intitulé exact de la feuille Listes, dans le département de l'agent.",
-    "Situation matrimoniale : une valeur de la feuille Listes. Nombre d'enfants : nombre entier (enfants à charge).",
+    "Situation matrimoniale : une valeur de la feuille Listes ; elle remplit à la fois la fiche Horilla et la situation du dossier JED (la situation déjà saisie dans le dossier JED est pré-remplie). Veuvage : l'écrire dans « Remarques des RH », il se saisit à l'écran.",
+    "Nombre d'enfants : nombre entier. Il ne remplit pas les enfants à charge du dossier JED, qui se saisissent à l'écran.",
     "Banque : nom de la banque et numéro de compte ensemble ; agence et code banque si connus.",
-    "Colonnes à droite (IPRES, CSS, pièce d'identité, catégorie…) : à remplir aussi ; elles seront importées avec le module jed_socle.",
+    "Dossier JED : matricule du registre, N° IPRES, N° CSS, pièce d'identité (type de la feuille Listes et numéro ensemble), nationalité. Une pièce saisie à moitié dans le dossier JED n'est pas pré-remplie : donner le type et le numéro.",
+    "Catégorie et échelon : code ou libellé de la convention. Cadre (oui/non) : sert à contrôler la catégorie, il n'est pas importé.",
     "Ce fichier contient des données personnelles : le garder dans le dossier prévu, ne pas l'envoyer par courriel.",
 ]
 
@@ -56,6 +61,37 @@ def dans_le_depot(chemin):
         capture_output=True, text=True,
     )
     return resultat.returncode == 0
+
+
+def valeurs_socle(dossier):
+    """
+    Colonnes du dossier JED pré-remplies. Une catégorie ou un type de pièce désactivé ne l'est
+    pas : l'import ne les connaît plus, et une case vide ne change rien au dossier.
+    """
+    if dossier is None:
+        return {cle: "" for cle in COLONNES_SOCLE}
+    categorie = dossier.categorie if dossier.categorie and dossier.categorie.actif else None
+    # Pièce pré-remplie seulement si elle est complète et son type actif : une pièce à moitié
+    # saisie reviendrait en anomalie (« type sans numéro ») et bloquerait tout l'import.
+    piece_active = bool(dossier.type_piece and dossier.type_piece.actif and dossier.numero_piece)
+    return {
+        "matricule_registre": texte(dossier.matricule_registre),
+        "ipres": texte(dossier.numero_ipres),
+        "css": texte(dossier.numero_css),
+        "type_piece": texte(dossier.type_piece.code) if piece_active else "",
+        "numero_piece": texte(dossier.numero_piece) if piece_active else "",
+        "nationalite": texte(dossier.nationalite),
+        "categorie": texte(getattr(categorie, "code", None)),
+        "echelon": texte(dossier.echelon.code) if categorie and dossier.echelon and dossier.echelon.actif else "",
+        "cadre": ("oui" if categorie.cadre else "non") if categorie else "",
+    }
+
+
+def situation_du_dossier(dossier):
+    """La situation du dossier JED, dite comme dans la liste du classeur (vide si par défaut ou veuf)."""
+    if dossier is None or dossier.situation in (regles.CELIBATAIRE, regles.VEUF):
+        return ""
+    return {regles.MARIE: "Marié(e)", regles.DIVORCE: "Divorcé(e)"}.get(dossier.situation, "")
 
 
 def valeurs_actuelles(agent, banques):
@@ -116,25 +152,32 @@ class Command(BaseCommand):
             .order_by("badge_id")
         )
         banques = {b.employee_id_id: b for b in tout(EmployeeBankDetails)}
+        dossiers = {d.employe_id: d for d in DossierSocle.objects.select_related("type_piece", "categorie", "echelon")}
 
         classeur = openpyxl.Workbook()
         feuille = classeur.active
         feuille.title = "Agents"
-        entetes = COLONNES_REPERE + list(COLONNES.values()) + COLONNES_A_VENIR
+        entetes = COLONNES_REPERE + list(COLONNES.values()) + list(COLONNES_SOCLE.values()) + COLONNES_NON_IMPORTEES
         feuille.append(entetes)
         gras, gris = Font(bold=True), PatternFill("solid", fgColor="DDDDDD")
         for cellule in feuille[1]:
             cellule.font = gras
-        manquants = {cle: 0 for cle in CHAMPS}
+        resume = [*CHAMPS_HORILLA, "matricule_registre", "ipres", "css", "numero_piece", "nationalite", "categorie"]
+        manquants = {cle: 0 for cle in resume}
         pre_remplies = 0
         for agent in agents:
             info = getattr(agent, "employee_work_info", None)
             actuelles = valeurs_actuelles(agent, banques)
+            dossier = dossiers.get(agent.pk)
+            socle = valeurs_socle(dossier)
+            if not actuelles["situation"]:
+                # Même case pour Horilla et le dossier JED : la situation du dossier, si elle est saisie.
+                actuelles["situation"] = situation_du_dossier(dossier)
             if not actuelles["date_naissance"] and agent.badge_id in naissances:
                 actuelles["date_naissance"] = naissances[agent.badge_id]
                 pre_remplies += 1
-            for cle in CHAMPS:
-                if not actuelles[cle]:
+            for cle in resume:
+                if not {**actuelles, **socle}[cle]:
                     manquants[cle] += 1
             feuille.append([
                 agent.badge_id,
@@ -142,7 +185,8 @@ class Command(BaseCommand):
                 texte(getattr(getattr(info, "department_id", None), "department", None)),
                 texte(getattr(getattr(info, "employee_type_id", None), "employee_type", None)),
                 *[actuelles[cle] for cle in COLONNES],
-                *[""] * len(COLONNES_A_VENIR),
+                *[socle[cle] for cle in COLONNES_SOCLE],
+                *[""] * len(COLONNES_NON_IMPORTEES),
             ])
         # Tout en texte : le tableur ne doit pas transformer dates, matricules ni numéros de compte.
         for colonne in feuille.iter_cols(min_row=2):
@@ -156,7 +200,7 @@ class Command(BaseCommand):
             feuille.column_dimensions[colonne[0].column_letter].width = 22
 
         listes = classeur.create_sheet("Listes")
-        listes.append(["Situations matrimoniales", "Département", "Poste"])
+        listes.append(["Situations matrimoniales", "Département", "Poste", "Types de pièce (code)", "Libellé"])
         for cellule in listes[1]:
             cellule.font = gras
         postes = sorted(
@@ -164,10 +208,12 @@ class Command(BaseCommand):
             for p in tout(JobPosition).select_related("department_id")
         )
         situations = list(SITUATIONS)
-        for rang in range(max(len(postes), len(situations))):
+        pieces = list(TypePiece.objects.filter(actif=True).order_by("code").values_list("code", "libelle"))
+        for rang in range(max(len(postes), len(situations), len(pieces))):
             listes.append([
                 situations[rang] if rang < len(situations) else "",
                 *(postes[rang] if rang < len(postes) else ("", "")),
+                *(pieces[rang] if rang < len(pieces) else ("", "")),
             ])
         validation = DataValidation(
             type="list", formula1=f"Listes!$A$2:$A${len(situations) + 1}", allow_blank=True,
@@ -195,5 +241,5 @@ class Command(BaseCommand):
         if options["registre"]:
             self.stdout.write(f"Dates de naissance pré-remplies depuis le registre : {pre_remplies}")
         self.stdout.write("Données à compléter (cases vides) :")
-        for cle in CHAMPS:
+        for cle in resume:
             self.stdout.write(f"  {cle} : {manquants[cle]}")

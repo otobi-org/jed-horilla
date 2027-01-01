@@ -12,7 +12,7 @@ from django.test import TestCase
 
 from base.models import Company
 from employee.models import Employee, EmployeeBankDetails, EmployeeWorkInformation
-from jed_reprise.complements import COLONNES
+from jed_reprise.complements import COLONNES, COLONNES_SOCLE
 from jed_reprise.tests.donnees_fictives import fichier
 
 NOMS_FICTIFS = ("Alpha", "Bravo", "Charlie", "Echo", "Foxtrot", "TEST", "ESSAI")
@@ -46,7 +46,8 @@ class PreparationComplements(TestCase):
         for rang in range(2, feuille.max_row + 1):
             badge = feuille.cell(rang, entetes.index("Matricule") + 1).value
             for cle, valeur in valeurs_par_badge.get(badge, {}).items():
-                feuille.cell(rang, entetes.index(COLONNES[cle]) + 1).value = valeur
+                colonne = COLONNES_SOCLE.get(cle) or COLONNES[cle]
+                feuille.cell(rang, entetes.index(colonne) + 1).value = valeur
         classeur.save(self.classeur)
 
     def importer(self, *options, source=None):
