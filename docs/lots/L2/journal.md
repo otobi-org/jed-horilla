@@ -342,3 +342,10 @@ Fait : seconde relecture sans point bloquant ; ses 4 points à corriger sont fai
 - agent désactivé encore responsable : signalé (remarque R-1).
 Vérifié : voir la demande de fusion.
 Pour : le chef de projet.
+
+### 2027-01-01 — Claude (session principale) — import du personnel : mise en service
+Fait : avec l'accord du chef de projet, sauvegarde horilla-20270101-124112 (502 tables), fusion de `lot-L2/import-personnel` dans `jedhr-20` (aucune migration), traductions et fichiers statiques, redémarrage de horilla-web et horilla-scheduler.
+Vérifié : `check` sans remarque ; site en ligne ; aucune erreur dans les journaux après le redémarrage ; commande `jed_import_personnel` disponible.
+Reste : fichier des RH (classeur `repetition-personnel-2027-01-01.xlsx` dans ../donnees-jed/, à leur remettre par un moyen sûr) ; essai à blanc, répétition, puis import réel avec l'accord du chef de projet.
+Questions : identifiant de connexion et Microsoft 365 ; âge minimum ; casse des matricules (chef de projet) ; Prestation et Vacation, enfant à charge (RH).
+Pour : le chef de projet et les RH.
